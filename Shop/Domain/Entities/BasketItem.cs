@@ -15,7 +15,8 @@ public class BasketItem
     {
         Product = product;
         Quantity = quantity;
-        Price = product.Price;
+        // Own copy: EF Core cannot track one Price instance for both the product and the item.
+        Price = new Price(product.Price.Value);
     }
 
     public void IncreaseQuantity(int amount)
