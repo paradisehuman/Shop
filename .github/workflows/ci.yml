@@ -26,6 +26,10 @@ jobs:
           dotnet test Shop.sln --configuration Release --no-build
           --logger "console;verbosity=normal" --logger trx
           --collect "XPlat Code Coverage" --results-directory TestResults
+      - name: Show coverage
+        run: |
+          rate=$(grep -ohm1 '<coverage line-rate="[^"]*"' TestResults/*/coverage.cobertura.xml | cut -d'"' -f2)
+          awk -v r="$rate" 'BEGIN { printf "Line coverage: %.0f%%\n", r * 100 }' | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
