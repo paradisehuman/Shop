@@ -47,3 +47,16 @@ buy; expect "first purchase total" "$total" 100
 buy; expect "second purchase total (5% off)" "$total" 95
 expect "remaining stock" "$(query "SELECT Stock FROM Products WHERE Id='$product'")" 8
 expect "saved orders total" "$(query "SELECT SUM(TotalPrice) FROM Orders WHERE CustomerId='$customer'")" 195
+
+# The consumer logs this line, so it proves the event went through RabbitMQ and back.
+event="Basket $basket for customer $customer has been completed"
+for _ in $(seq 15); do
+  # No grep -q: closing the pipe early would fail the command under pipefail.
+  if docker compose logs api | grep -F "$event" >/dev/null; then
+    echo "ok: basket completed event was consumed"
+    exit 0
+  fi
+  sleep 1
+done
+echo "FAILED: basket completed event was not consumed" >&2
+exit 1

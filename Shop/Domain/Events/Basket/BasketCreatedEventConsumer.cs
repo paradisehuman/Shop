@@ -1,12 +1,12 @@
-using MassTransit;
+using Rebus.Handlers;
 
 namespace Shop.Domain.Events.Basket;
 
-public class BasketCreatedEventConsumer : IConsumer<BasketCreatedEvent>
+public class BasketCreatedEventConsumer : IHandleMessages<BasketCreatedEvent>
 {
-    public async Task Consume(ConsumeContext<BasketCreatedEvent> context)
+    public async Task Handle(BasketCreatedEvent message)
     {
-        var basketId = context.Message.BasketId;
+        var basketId = message.BasketId;
         Console.WriteLine($"Basket created: {basketId}");
         await Task.CompletedTask;
     }

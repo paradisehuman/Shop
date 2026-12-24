@@ -1,4 +1,4 @@
-using FluentAssertions;
+using AwesomeAssertions;
 using Moq;
 using Shop.Domain.Entities;
 using Shop.Domain.ValueObjects;

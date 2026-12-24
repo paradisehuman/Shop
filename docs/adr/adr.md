@@ -59,7 +59,7 @@ This project implements an e-commerce system that handles product management, ba
 
 - **ASP.NET Core**: The primary framework used for building the web API.
 - **Entity Framework Core (EF Core)**: Used for data persistence and managing the database with migrations.
-- **MassTransit**: Implemented to handle messaging for domain events and RabbitMQ integration.
+- **Rebus**: Handles messaging for domain events and RabbitMQ integration. It replaced MassTransit, which needs a commercial license from version 9.
 - **RabbitMQ**: Used for event-driven communication between different parts of the system, particularly for domain events.
 
 ### 4. Key Modules and Components
