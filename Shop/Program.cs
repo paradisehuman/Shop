@@ -129,6 +129,13 @@ builder.Services.AddMassTransit(x =>
 
 var app = builder.Build();
 
+// Off by default; compose.yaml turns it on so a fresh database is ready to use.
+if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+{
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<ShopDbContext>().Database.MigrateAsync();
+}
+
 // Configure the HTTP request pipeline.
 app.UseSwagger();
 app.UseSwaggerUI();
