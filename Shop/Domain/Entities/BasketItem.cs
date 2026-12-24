@@ -1,3 +1,4 @@
+using Shop.Domain.Exceptions;
 using System.Text.Json.Serialization;
 using Shop.Domain.ValueObjects;
 
@@ -34,7 +35,7 @@ public class BasketItem
         }
         else
         {
-            throw new InvalidOperationException("Cannot decrease quantity below zero.");
+            throw new BusinessRuleException("Cannot decrease quantity below zero.");
         }
     }
 }

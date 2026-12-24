@@ -3,6 +3,7 @@ using Shop.Application.Contracts;
 
 namespace Shop.Controllers;
 
+[ApiController]
 public class CheckoutController(ICheckoutService checkoutService) : ControllerBase
 {
     [HttpPost("checkout")]

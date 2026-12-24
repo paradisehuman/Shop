@@ -1,3 +1,4 @@
+using Shop.Domain.Exceptions;
 using System.Text.Json.Serialization;
 using Shop.Domain.Contracts;
 using Shop.Domain.Enums;
@@ -68,7 +69,7 @@ public class Basket: IAggregateRoot
     public void AddItem(Product product, int quantity)
     {
         if (Status != BasketStatus.Active)
-            throw new InvalidOperationException("Cannot add items to a completed basket.");
+            throw new BusinessRuleException("Cannot add items to a completed basket.");
 
         var basketItem = Items.FirstOrDefault(i => i.Product.Id == product.Id);
         if (basketItem != null)
@@ -87,7 +88,7 @@ public class Basket: IAggregateRoot
     public void RemoveItem(Guid productId)
     {
         if (Status != BasketStatus.Active)
-            throw new InvalidOperationException("Cannot add items to a completed basket.");
+            throw new BusinessRuleException("Cannot add items to a completed basket.");
 
         var item = Items.FirstOrDefault(i => i.Product.Id == productId);
         if (item != null)
@@ -100,7 +101,7 @@ public class Basket: IAggregateRoot
     public void ApplyDiscount(Discount discount)
     {
         if (Status != BasketStatus.Active)
-            throw new InvalidOperationException("Cannot apply discount to a completed basket.");
+            throw new BusinessRuleException("Cannot apply discount to a completed basket.");
 
         Discount = discount;
 
@@ -110,7 +111,7 @@ public class Basket: IAggregateRoot
     public void CompletePurchase()
     {
         if (Status != BasketStatus.Active)
-            throw new InvalidOperationException("Basket is already completed.");
+            throw new BusinessRuleException("Basket is already completed.");
 
         Status = BasketStatus.Completed;
         AddDomainEvent(new BasketCompletedEvent(this));

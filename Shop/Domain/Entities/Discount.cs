@@ -1,3 +1,4 @@
+using Shop.Domain.Exceptions;
 using System.Text.Json.Serialization;
 using Shop.Domain.Enums;
 using Shop.Domain.Events;
@@ -31,7 +32,7 @@ public class Discount
     {
         if (Status != DiscountStatus.Active)
         {
-            throw new InvalidOperationException("Discount is not active and cannot be used.");
+            throw new BusinessRuleException("Discount is not active and cannot be used.");
         }
 
         Status = DiscountStatus.Used;

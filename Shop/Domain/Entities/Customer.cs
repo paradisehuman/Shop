@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Shop.Domain.Exceptions;
 using Shop.Domain.Contracts;
 using Shop.Domain.Events;
 using Shop.Domain.Events.Customer;
@@ -17,6 +18,7 @@ public class Customer : IAggregateRoot
 
     public Customer(string firstName)
     {
+        if (firstName.Length > 100) throw new BusinessRuleException("First name cannot be longer than 100 characters.");
         FirstName = firstName;
 
         AddDomainEvent(new CustomerCreatedEvent(this));

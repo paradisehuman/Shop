@@ -1,3 +1,4 @@
+using Shop.Domain.Exceptions;
 namespace Shop.Domain.ValueObjects;
 
 public class Price
@@ -8,7 +9,7 @@ public class Price
 
     public Price(decimal value)
     {
-        if (value < 0) throw new ArgumentException("Price cannot be negative.");
+        if (value < 0) throw new BusinessRuleException("Price cannot be negative.");
         Value = value;
     }
 

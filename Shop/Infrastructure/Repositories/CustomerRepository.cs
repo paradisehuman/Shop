@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Shop.Domain.Contracts;
 using Shop.Domain.Entities;
 using Shop.Infrastructure.Contracts;
@@ -10,14 +11,14 @@ public class CustomerRepository(ShopDbContext dbContext, IDomainEventDispatcher 
     public async Task SaveAsync(Customer customer)
     {
         dbContext.Customers.Add(customer);
-        
-        foreach (var domainEvent in customer.DomainEvents)
-        {
-            await dispatcher.Dispatch(domainEvent);
-        }
-
-        customer.ClearDomainEvents();
-        
         await dbContext.SaveChangesAsync();
+
+        await dispatcher.DispatchAll(customer.DomainEvents);
+        customer.ClearDomainEvents();
+    }
+
+    public Task<bool> ExistsAsync(Guid id)
+    {
+        return dbContext.Customers.AnyAsync(c => c.Id == id);
     }
 }

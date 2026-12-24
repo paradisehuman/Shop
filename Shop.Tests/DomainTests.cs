@@ -2,6 +2,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Shop.Domain.Entities;
 using Shop.Domain.Enums;
+using Shop.Domain.Exceptions;
 using Shop.Domain.Events.Basket;
 using Shop.Domain.ValueObjects;
 
@@ -17,7 +18,7 @@ public class DomainTests
     {
         var act = () => new Price(-1m);
 
-        act.Should().Throw<ArgumentException>();
+        act.Should().Throw<BusinessRuleException>();
     }
 
     [Theory]
@@ -27,9 +28,17 @@ public class DomainTests
     {
         var stock = new Stock(10);
 
-        stock.Invoking(s => s.IncreaseStock(quantity)).Should().Throw<ArgumentException>();
-        stock.Invoking(s => s.ReduceStock(quantity)).Should().Throw<ArgumentException>();
+        stock.Invoking(s => s.IncreaseStock(quantity)).Should().Throw<BusinessRuleException>();
+        stock.Invoking(s => s.ReduceStock(quantity)).Should().Throw<BusinessRuleException>();
         stock.Quantity.Should().Be(10);
+    }
+
+    [Fact]
+    public void NewStock_Should_RejectNegativeQuantity()
+    {
+        var act = () => new Stock(-1);
+
+        act.Should().Throw<BusinessRuleException>();
     }
 
     [Fact]
@@ -66,9 +75,9 @@ public class DomainTests
         basket.CompletePurchase();
 
         basket.Status.Should().Be(BasketStatus.Completed);
-        basket.Invoking(b => b.AddItem(product, 1)).Should().Throw<InvalidOperationException>();
-        basket.Invoking(b => b.RemoveItem(product.Id)).Should().Throw<InvalidOperationException>();
-        basket.Invoking(b => b.CompletePurchase()).Should().Throw<InvalidOperationException>();
+        basket.Invoking(b => b.AddItem(product, 1)).Should().Throw<BusinessRuleException>();
+        basket.Invoking(b => b.RemoveItem(product.Id)).Should().Throw<BusinessRuleException>();
+        basket.Invoking(b => b.CompletePurchase()).Should().Throw<BusinessRuleException>();
     }
 
     [Fact]
@@ -103,6 +112,6 @@ public class DomainTests
         var discount = new Discount(0.05m, "5% off", Guid.NewGuid());
         discount.MarkAsUsed();
 
-        discount.Invoking(d => d.MarkAsUsed()).Should().Throw<InvalidOperationException>();
+        discount.Invoking(d => d.MarkAsUsed()).Should().Throw<BusinessRuleException>();
     }
 }

@@ -42,12 +42,9 @@ public class BasketRepository : IBasketRepository
             _dbContext.Baskets.Update(basket);
         }
 
-        foreach (var domainEvent in basket.DomainEvents)
-        {
-            await _dispatcher.Dispatch(domainEvent);
-        }
-
-        basket.ClearDomainEvents();
         await _dbContext.SaveChangesAsync();
+
+        await _dispatcher.DispatchAll(basket.DomainEvents);
+        basket.ClearDomainEvents();
     }
 }

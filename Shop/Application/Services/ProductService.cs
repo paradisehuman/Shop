@@ -1,3 +1,4 @@
+using Shop.Domain.Exceptions;
 using Shop.Application.Contracts;
 using Shop.Domain.Contracts;
 using Shop.Domain.Entities;
@@ -20,7 +21,7 @@ public class ProductService(IProductRepository productRepository) : IProductServ
         var product = productRepository.GetById(productId);
         if (product == null)
         {
-            throw new ArgumentException("Product not found.");
+            throw new NotFoundException("Product not found.");
         }
 
         product.Stock.IncreaseStock(quantity);
@@ -32,7 +33,7 @@ public class ProductService(IProductRepository productRepository) : IProductServ
         var product = productRepository.GetById(productId);
         if (product == null)
         {
-            throw new ArgumentException("Product not found.");
+            throw new NotFoundException("Product not found.");
         }
 
         product.Stock.ReduceStock(quantity);

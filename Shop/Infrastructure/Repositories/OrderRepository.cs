@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Shop.Domain.Contracts;
 using Shop.Domain.Entities;
 using Shop.Infrastructure.DataAccess;
@@ -9,5 +10,15 @@ public class OrderRepository(ShopDbContext dbContext) : IOrderRepository
     public void Add(Order order)
     {
         dbContext.Orders.Add(order);
+    }
+
+    public Task<Order?> GetByIdAsync(Guid id)
+    {
+        return dbContext.Orders.AsNoTracking().Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id);
+    }
+
+    public Task<List<Order>> GetByCustomerIdAsync(Guid customerId)
+    {
+        return dbContext.Orders.AsNoTracking().Include(o => o.Items).Where(o => o.CustomerId == customerId).ToListAsync();
     }
 }

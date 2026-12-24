@@ -19,20 +19,12 @@ public class ProductRepository(ShopDbContext dbContext, IDomainEventDispatcher d
             dbContext.Products.Update(product);
         }
         
-        foreach (var domainEvent in product.DomainEvents)
-        {
-            await dispatcher.Dispatch(domainEvent);
-        }
-        
-        foreach (var domainEvent in product.Stock.DomainEvents)
-        {
-            await dispatcher.Dispatch(domainEvent);
-        }
+        await dbContext.SaveChangesAsync();
 
+        await dispatcher.DispatchAll(product.DomainEvents);
+        await dispatcher.DispatchAll(product.Stock.DomainEvents);
         product.ClearDomainEvents();
         product.Stock.ClearDomainEvents();
-        
-        await dbContext.SaveChangesAsync();
     }
     
     public Product? GetById(Guid id)
