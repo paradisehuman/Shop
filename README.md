@@ -101,3 +101,7 @@ dotnet test
 ## Tech stack
 
 .NET 10, ASP.NET Core, EF Core 10, SQL Server 2022, RabbitMQ, MassTransit 8, xUnit, Moq, FluentAssertions, Docker Compose and GitHub Actions.
+
+## License
+
+[MIT](LICENSE)
