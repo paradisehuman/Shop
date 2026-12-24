@@ -8,9 +8,9 @@ namespace Shop.Controllers;
 public class CustomerController(ICustomerService customerService) : ControllerBase
 {
     [HttpPost]
-    public async Task<IActionResult> AddCustomer(string firstName)
+    public async Task<ActionResult<CreatedIdResponse>> AddCustomer(string firstName)
     {
-        await customerService.CreateCustomerAsync(firstName);
-        return Ok();
+        var id = await customerService.CreateCustomerAsync(firstName);
+        return Ok(new CreatedIdResponse(id));
     }
 }

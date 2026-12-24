@@ -1,409 +1,103 @@
-# E-commerce System
+# Shop
 
-## Overview
+[![CI](https://github.com/paradisehuman/Shop/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/paradisehuman/Shop/actions/workflows/ci.yml)
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
 
-This project is an **e-commerce system** that manages products, customer shopping baskets, discount application, and order processing. The system is designed using **Domain-Driven Design (DDD)** principles and implements key patterns such as the **Repository Pattern**, **Domain Events**, and **Dependency Injection** to ensure scalability, maintainability, and flexibility.
+Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design. It covers the path from product to purchase:
 
-## Features
+- **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock.
+- **Baskets** belong to a customer and are locked once purchased.
+- **Checkout** completes the basket, saves an order and gives the customer 5% off their next purchase. Each discount works once.
+- **Domain events**, such as `BasketCompletedEvent`, are published to RabbitMQ and handled by MassTransit consumers.
 
-- **Product Management**: Manage product details, stock levels, and pricing.
-- **Basket Management**: Handle customer baskets, allowing items to be added, removed, and managed.
-- **Discount Application**: Apply customer-specific discounts with rules like "5% off next purchase."
-- **Order Processing**: Complete purchases, manage stock updates, and process customer orders.
-- **Event-Driven Architecture**: Use **RabbitMQ** and **MassTransit** for event-driven communication.
+## Run it
 
-## Technologies
+You only need [Docker](https://docs.docker.com/get-docker/):
 
-- **.NET 8**: The application is built using **ASP.NET Core** for the API.
-- **Entity Framework Core (EF Core)**: Used for data access and database management.
-- **MassTransit**: Integrated with **RabbitMQ** to handle domain events and messaging.
-- **RabbitMQ**: For event-driven communication between various services.
-- **XUnit**: Unit and integration tests to ensure system functionality.
-- **Moq**: Mocking framework used in unit tests for services and repositories.
+```bash
+docker compose up --build
+```
 
-## Getting Started
+This starts the API, SQL Server and RabbitMQ, and creates the database. When the API is up, open:
 
-### Prerequisites
+| What | Where |
+| --- | --- |
+| Swagger UI | http://localhost:8080/swagger |
+| RabbitMQ management | http://localhost:15672 (`guest` / `guest`) |
 
-Make sure you have the following installed:
+If a port is taken, set `SHOP_PORT` or `RABBITMQ_UI_PORT`. The passwords are defaults for local development only. `docker compose down` stops everything, and adding `-v` also deletes the database.
 
-- [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
-- [SQL Server or any database](https://www.microsoft.com/en-us/sql-server/sql-server-downloads) (or InMemory provider for testing)
-- [RabbitMQ](https://www.rabbitmq.com/download.html)
-- [Docker](https://www.docker.com/) (optional, if you want to run services like RabbitMQ and SQL in containers)
+To see a complete purchase, leave the stack running and use a second terminal:
 
-### Installation
+```bash
+./scripts/smoke-test.sh
+```
 
-1. **Clone the repository**:
+It creates a product and a customer, buys twice, and checks that the second purchase is 5% cheaper.
 
-    ```bash
-    git clone https://github.com/paradisehuman/Shop.git
-    cd shop
-    ```
+## Architecture
 
-2. **Restore the .NET packages**:
+```mermaid
+flowchart LR
+    Client([Client]) -->|HTTP| Controllers
 
-    ```bash
-    dotnet restore
-    ```
+    subgraph API["Shop API (ASP.NET Core, .NET 10)"]
+        Controllers --> Services["Application services<br/>Basket, Checkout, Product,<br/>Customer, Discount"]
+        Services --> Domain["Domain<br/>Aggregates, value objects,<br/>domain events"]
+        Services --> Repositories["Repositories<br/>EF Core"]
+        Repositories --> Dispatcher["Domain event<br/>dispatcher"]
+        Consumers["MassTransit<br/>consumers"]
+    end
 
-3. **Set up the database**:
+    Repositories --> SQL[(SQL Server)]
+    Dispatcher -->|publish| MQ[[RabbitMQ]]
+    MQ -->|consume| Consumers
+```
 
-    - Update the `appsettings.json` or `appsettings.Development.json` with your SQL Server or database connection string.
+| Folder | Contents |
+| --- | --- |
+| `Shop/Controllers` | HTTP endpoints |
+| `Shop/Application` | Services that coordinate each use case |
+| `Shop/Domain` | Entities, value objects, events and repository interfaces |
+| `Shop/Infrastructure` | EF Core, migrations, repositories and RabbitMQ publishing |
+| `Shop.Tests` | Unit and integration tests |
 
-    - Run the migrations to create the database:
+The reasons behind the design are in the [architecture decision record](docs/adr/adr.md).
 
-    ```bash
-    dotnet ef database update
-    ```
+## API
 
-4. **Run SQL Server using Docker** (optional):
+All parameters are query parameters. Creating a product, customer or basket returns its ID, for example `{"id":"..."}`.
 
-    If you want to run SQL Server in a Docker container, you can use the following command to run **Azure SQL Edge**:
+| Method | Path | Parameters |
+| --- | --- | --- |
+| `POST` | `/api/Product` | `picture`, `title`, `description`, `price`, `stock` |
+| `POST` | `/api/Customer` | `firstName` |
+| `POST` | `/api/Basket` | `customerId` |
+| `PUT` | `/api/Basket` | `basketId`, `productId`, `quantity` |
+| `DELETE` | `/api/Basket` | `basketId`, `productId` |
+| `GET` | `/api/Basket/get-basket-total-price` | `basketId` |
+| `GET` | `/api/Basket/get-all-discounted-prices` | none |
+| `POST` | `/checkout` | `basketId`, `customerId` |
 
-    ```bash
-    docker run -e "ACCEPT_EULA=1" -e "MSSQL_SA_PASSWORD=MyPass@word" -p 1433:1433 --memory="2g" --cpus="2" -v sqlvolume:/var/opt/mssql -d --name=sql mcr.microsoft.com/azure-sql-edge
-    ```
+## Tests
 
-    This will start a SQL Server container using **Azure SQL Edge** with 2GB of memory and 2 CPUs, and store the data in a Docker volume named `sqlvolume`.
-
-5. **Run RabbitMQ**:
-
-    You can either run RabbitMQ locally or use Docker. Here’s a Docker command to run RabbitMQ:
-
-    ```bash
-    docker run -d --hostname my-rabbit --name some-rabbit -p 5672:5672 -p 15672:15672 rabbitmq:3-management
-    ```
-
-6. **Run the application**:
-
-    ```bash
-    dotnet run --project Shop/Shop.csproj
-    ```
-
-7. **Access the API**:
-
-    The API will be running at:
-
-    ```text
-    http://localhost:5239
-    ```
-
-## Running Tests
-
-To run the unit and integration tests:
+With the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) installed:
 
 ```bash
 dotnet test
 ```
 
-This will run all tests, including integration tests that verify key functionality like product addition, basket management, and checkout flow.
+- **Unit tests** cover the domain rules for prices, stock, baskets and discounts.
+- **Integration tests** run the services and repositories together on EF Core's in-memory database, including the discount on a second purchase.
+- **The smoke test** (`scripts/smoke-test.sh`) buys through the real API with SQL Server and RabbitMQ running.
 
-### API Usage Guidance
+[GitHub Actions](.github/workflows/ci.yml) runs all three on every pull request and every push to `main`.
 
-Follow these steps to interact with the e-commerce system using the provided API endpoints. This guide will walk you through adding a product, creating a customer, creating a basket, adding items to the basket, and completing a purchase with a discount.
+## Current limitations
 
-### 1. **Add Product**
+- Orders are saved at checkout, but there is no endpoint to read them yet.
+- Event consumers only log what they receive.
 
-To add a product, use the `/api/Product` endpoint with a `POST` request. Provide the product details such as picture, title, description, price, and stock.
+## Tech stack
 
-**Endpoint:**
-
-```
-POST /api/Product
-```
-
-**Parameters (query):**
-
-- `picture`: The product's picture link (string)
-- `title`: The product's title (string)
-- `description`: The product's description (string)
-- `price`: The product's price (number, double)
-- `stock`: The available stock for the product (integer, int32)
-
-**Example Request:**
-
-```bash
-curl -X POST "http://localhost:5239/api/Product?picture=https://example.com/image.jpg&title=ProductTitle&description=Description&price=100&stock=10"
-```
-
-### 2. **Get the ProductId from the Database**
-
-Once the product is added, retrieve the `ProductId` by querying the database directly.
-
-### 3. **Create a Customer**
-
-To create a new customer, use the `/api/Customer` endpoint with a `POST` request. Provide the customer’s first name as a parameter.
-
-**Endpoint:**
-
-```
-POST /api/Customer
-```
-
-**Parameters (query):**
-
-- `firstName`: The customer's first name (string)
-
-**Example Request:**
-
-```bash
-curl -X POST "http://localhost:5239/api/Customer?firstName=John"
-```
-
-### 4. **Get the CustomerId from the Database**
-
-After creating the customer, retrieve the `CustomerId` by querying the database.
-
-### 5. **Create a Basket for the Customer**
-
-To create a basket for the customer, use the `/api/Basket` endpoint with a `POST` request. Pass the `CustomerId` as a query parameter.
-
-**Endpoint:**
-
-```
-POST /api/Basket
-```
-
-**Parameters (query):**
-
-- `customerId`: The unique ID of the customer (UUID)
-
-**Example Request:**
-
-```bash
-curl -X POST "http://localhost:5239/api/Basket?customerId=<CustomerId>"
-```
-
-### 6. **Get the BasketId from the Database**
-
-After creating the basket, retrieve the `BasketId` from the database.
-
-### 7. **Add BasketItem**
-
-To add an item to the basket, use the `/api/Basket` endpoint with a `PUT` request. Provide the `BasketId`, `ProductId`, and `quantity` as query parameters.
-
-**Endpoint:**
-
-```
-PUT /api/Basket
-```
-
-**Parameters (query):**
-
-- `basketId`: The unique ID of the basket (UUID)
-- `productId`: The unique ID of the product (UUID)
-- `quantity`: The number of units of the product to add (integer, int32)
-
-**Example Request:**
-
-```bash
-curl -X PUT "http://localhost:5239/api/Basket?basketId=<BasketId>&productId=<ProductId>&quantity=2"
-```
-
-### 8. **Checkout the Basket by BasketId and CustomerId**
-
-To checkout the basket and complete the purchase, use the `/checkout` endpoint with a `POST` request. Provide the `BasketId` and `CustomerId` as query parameters.
-
-**Endpoint:**
-
-```
-POST /checkout
-```
-
-**Parameters (query):**
-
-- `basketId`: The unique ID of the basket (UUID)
-- `customerId`: The unique ID of the customer (UUID)
-
-**Example Request:**
-
-```bash
-curl -X POST "http://localhost:5239/checkout?basketId=<BasketId>&customerId=<CustomerId>"
-```
-
-### 9. **Repeat the Steps to Get a 5% Discount**
-
-Repeat steps 1 through 8 for a second purchase using the same customer to receive a **5% discount** on the next purchase. Ensure that you follow the same flow and use the same `CustomerId` to accumulate the discount.
-
-### 10. **Get the Sum of Discounted Prices for All Customers**
-
-To retrieve the sum of all discounted prices for all customers, use the `/api/Basket/get-all-discounted-prices` endpoint with a `GET` request.
-
-**Endpoint:**
-
-```
-GET /api/Basket/get-all-discounted-prices
-```
-
-**Example Request:**
-
-```bash
-curl -X GET "http://localhost:5239/api/Basket/get-all-discounted-prices"
-```
-
-This will return the sum of all the discounted prices applied across all customer purchases.
-
-## Key Design Patterns
-
-### Repository Pattern
-
-This pattern is used to abstract the database operations for the core entities, such as `Product`, `Basket`, and `Discount`, making the application more modular and testable.
-
-### Domain Event Pattern
-
-The system uses **Domain Events** to handle side effects such as sending notifications, applying discounts, and managing stock asynchronously using RabbitMQ and MassTransit.
-
-### Dependency Injection
-
-The project leverages **Dependency Injection (DI)** to promote loose coupling between components, making the system easier to extend and test.
-
-## Project Structure
-
-```
-├── Shop
-│   ├── Application
-│   │   ├── Contracts               # Interfaces for services
-│   │   ├── Services                # Business logic and services
-│
-│   ├── Controllers                 # API Controllers
-│   │   ├── BasketController.cs
-│   │   ├── CheckoutController.cs
-│   │   ├── CustomerController.cs
-│   │   ├── ProductController.cs
-│
-│   ├── Domain
-│   │   ├── Contracts               # Domain interfaces and abstractions
-│   │   ├── Entities                # Core domain entities (Product, Basket, Discount, Customer, etc.)
-│   │   ├── Enums                   # Domain-specific enums
-│   │   ├── Events                  # Domain events (BasketCompletedEvent, DiscountAppliedEvent)
-│   │   │   ├── Basket              # Basket-related events
-│   │   │   ├── Customer            # Customer-related events
-│   │   │   ├── Discount            # Discount-related events
-│   │   │   ├── Product             # Product-related events
-│   │   ├── ValueObjects            # Value objects like Price
-│
-│   ├── Infrastructure
-│   │   ├── Contracts               # Infrastructure interfaces for repositories and services
-│   │   ├── DataAccess              # Data access and EF Core configurations
-│   │       ├── Migrations          # EF Core migrations for database
-│   │   ├── Options                 # Configuration options (e.g., RabbitMQ)
-│   │   ├── Repositories            # Repository implementations for entities
-│   │   ├── RabbitMqDomainEventDispatcher.cs # RabbitMQ-based domain event dispatcher
-│
-│   ├── Tests
-│   │   ├── Unit Tests              # Unit tests for services and domain logic
-│   │   ├── Integration Tests       # Integration tests for key business flows
-│
-│   └── Shop.csproj                 # Main project file
-└── README.md                       # Project documentation
-```
-### Sprint History
-
-This project follows an agile development process using **sprints** to break down and manage work. Below is a summary of the completed sprints:
-
-1. **Sprint 1**: 
-   - Implemented the project’s infrastructure.
-   - Set up a **Swagger** documentation for the API.
-   - Initialized the GitHub repository with **GitHub Actions** for CI/CD.
-
-2. **Sprint 2**: 
-   - Designed the data models and database schema.
-   - Implemented the database for all microservices.
-
-3. **Sprint 3**: 
-   - Developed the core functionality for **Product** and **Customer**.
-   - **Bonus**: Added stock management for products.
-
-4. **Sprint 4**: 
-   - Implemented the **Basket** functionality, allowing customers to manage their shopping baskets.
-
-5. **Sprint 5**: 
-   - Developed the **Discount** functionality, allowing discounts to be applied to baskets.
-   - Added querying capabilities to retrieve discounts for baskets.
-
-6. **Sprint 6**: 
-   - Focused on writing **unit tests** and **integration tests** to ensure system reliability.
-
-7. **Sprint 7**: 
-   - Created documentation for the project, including this **README.md** and architecture decision records (ADRs).
-
-8. **Sprint 8**: 
-   - Implemented the **Order** functionality, enabling customers to complete purchases and process orders.
-
-## Integration Tests
-
-The project includes integration tests for verifying end-to-end functionality such as:
-
-- Adding products to the basket
-- Applying discounts on the second purchase
-- Completing a purchase and updating stock
-
-Example integration test for checkout flow:
-
-```csharp
-[Fact]
-public async Task CheckoutFlow_Should_Create_Order_From_Basket()
-{
-     // 1. Add Product
-     // 2. Create a Customer
-     // 3. Create a Basket for the Customer
-     // 4. Checkout the Basket
-     // 5. Verify the Results
-}
-```
-
-## Contributing
-
-Feel free to fork this project and create pull requests. Contributions are always welcome!
-
-### Branching Strategy
-
-We follow the **Feature Branch Strategy** for managing code in this repository. This strategy ensures that development happens in isolation from the main branch and that features are merged back into the main branch once they are complete and tested.
-
-#### Workflow:
-
-1. **Create a new branch for each feature or fix:**
-
-   - When working on a new feature or fixing a bug, create a new branch from the `main` branch.
-   - Branch names should follow this convention: `feature/feature-name` or `fix/bug-fix-description`.
-
-   **Example:**
-
-   ```bash
-   git checkout -b feature/add-product-api
-   ```
-
-2. **Develop the feature:**
-
-   - Commit your changes to the feature branch. Ensure that each commit is atomic and meaningful.
-
-   **Example:**
-
-   ```bash
-   git commit -m "Add POST API for product creation"
-   ```
-
-3. **Push the feature branch:**
-
-   Once the feature is complete and has passed local testing, push the branch to the remote repository.
-
-   **Example:**
-
-   ```bash
-   git push origin feature/add-product-api
-   ```
-
-4. **Create a pull request (PR):**
-
-   - Open a pull request against the `main` branch once your feature is ready.
-   - Include a meaningful description and link to any related issues if applicable.
-   - Ensure the PR is reviewed and approved by at least one team member before merging.
-
-5. **Merge the pull request:**
-
-   After the pull request is approved and all tests pass, merge it into the `main` branch. The branch can then be deleted if it’s no longer needed.
-
-## License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+.NET 10, ASP.NET Core, EF Core 10, SQL Server 2022, RabbitMQ, MassTransit 8, xUnit, Moq, FluentAssertions, Docker Compose and GitHub Actions.

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Shop.Domain.Contracts;
 using Shop.Domain.Events;
 using Shop.Domain.Events.Customer;
@@ -6,6 +7,7 @@ namespace Shop.Domain.Entities;
 
 public class Customer : IAggregateRoot
 {
+    [JsonInclude] // the setter is private, so event consumers would otherwise read an empty id
     public Guid Id { get; private set; }
     public string FirstName { get; private set; }
 

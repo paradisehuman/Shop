@@ -5,5 +5,5 @@ namespace Shop.Application.Contracts;
 
 public interface IOrderService
 {
-    Task CreateOrderAsync(Basket? basket, Price? finalPrice);
+    void CreateOrder(Basket? basket, Price? finalPrice);
 }

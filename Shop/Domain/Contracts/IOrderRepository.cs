@@ -4,5 +4,6 @@ namespace Shop.Domain.Contracts;
 
 public interface IOrderRepository
 {
-    Task SaveAsync(Order order);
+    /// <summary>Adds the order to the current unit of work. It is saved together with the completed basket.</summary>
+    void Add(Order order);
 }

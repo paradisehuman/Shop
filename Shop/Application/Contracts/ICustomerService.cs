@@ -2,5 +2,5 @@ namespace Shop.Application.Contracts;
 
 public interface ICustomerService
 {
-    Task CreateCustomerAsync(string firstName);
+    Task<Guid> CreateCustomerAsync(string firstName);
 }

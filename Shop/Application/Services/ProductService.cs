@@ -7,11 +7,12 @@ namespace Shop.Application.Services;
 
 public class ProductService(IProductRepository productRepository) : IProductService
 {
-    public async Task CreateProductAsync(string picture, string title, string description, decimal price,
+    public async Task<Guid> CreateProductAsync(string picture, string title, string description, decimal price,
         int initialStock)
     {
         var product = new Product(picture, title, description, new Price(price), new Stock(initialStock));
         await productRepository.SaveAsync(product);
+        return product.Id;
     }
 
     public async Task AddStockAsync(Guid productId, int quantity)

@@ -3,4 +3,6 @@ Shop/bin/
 Shop.Tests/bin/
 Shop.Tests/obj/
 .idea
-.dockerignore
+.DS_Store
+*.user
+TestResults/

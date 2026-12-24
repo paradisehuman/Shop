@@ -10,6 +10,7 @@ public class ShopDbContext : DbContext
     public DbSet<Basket> Baskets { get; set; }
     public DbSet<Customer> Customers { get; set; }
     public DbSet<Discount> Discounts { get; set; }
+    public DbSet<Order> Orders { get; set; }
 
     public ShopDbContext(DbContextOptions<ShopDbContext> options)
         : base(options)
@@ -42,6 +43,18 @@ public class ShopDbContext : DbContext
             .HasOne(b => b.Discount)
             .WithOne()
             .HasForeignKey<Basket>(b => b.DiscountId);
+
+        modelBuilder.Entity<Order>()
+            .OwnsOne(o => o.TotalPrice, p => { p.Property(x => x.Value).HasColumnName("TotalPrice").IsRequired(); });
+
+        modelBuilder.Entity<Order>()
+            .HasMany(o => o.Items)
+            .WithOne()
+            .HasForeignKey("OrderId")
+            .IsRequired();
+
+        modelBuilder.Entity<OrderItem>()
+            .OwnsOne(i => i.UnitPrice, p => { p.Property(x => x.Value).HasColumnName("UnitPrice").IsRequired(); });
 
         modelBuilder.Entity<Discount>()
             .Property(d => d.Title)

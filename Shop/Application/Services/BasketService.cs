@@ -11,10 +11,11 @@ public class BasketService(
     IDiscountService discountService)
     : IBasketService
 {
-    public async Task CreateBasketAsync(Guid customerId)
+    public async Task<Guid> CreateBasketAsync(Guid customerId)
     {
         var basket = new Basket(customerId);
         await basketRepository.SaveAsync(basket);
+        return basket.Id;
     }
 
     public async Task AddItemToBasketAsync(Guid basketId, Guid productId, int quantity)

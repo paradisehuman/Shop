@@ -8,10 +8,10 @@ namespace Shop.Controllers;
 public class BasketController(IBasketService basketService) : ControllerBase
 {
     [HttpPost]
-    public async Task<IActionResult> CreateBasket(Guid customerId)
+    public async Task<ActionResult<CreatedIdResponse>> CreateBasket(Guid customerId)
     {
-        await basketService.CreateBasketAsync(customerId);
-        return Ok();
+        var id = await basketService.CreateBasketAsync(customerId);
+        return Ok(new CreatedIdResponse(id));
     }
     
     [HttpPut]
