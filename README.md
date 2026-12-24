@@ -63,7 +63,7 @@ flowchart LR
 | `Shop/Application` | Services that coordinate each use case |
 | `Shop/Domain` | Entities, value objects, events and repository interfaces |
 | `Shop/Infrastructure` | EF Core, migrations, repositories, the outbox, the inbox and RabbitMQ publishing |
-| `Shop.Tests` | Unit and integration tests |
+| `Shop.Tests` | Unit, integration and API tests |
 
 The reasons behind the design are in the [architecture decision record](docs/adr/adr.md).
 
@@ -88,7 +88,7 @@ Unknown IDs return `404`. Invalid values and broken rules, such as buying more t
 
 ## Tests
 
-With the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) installed:
+With the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) installed and Docker running:
 
 ```bash
 dotnet test
@@ -96,9 +96,12 @@ dotnet test
 
 - **Unit tests** cover the domain rules for prices, stock, baskets and discounts.
 - **Integration tests** run the services and repositories together on EF Core's in-memory database, including the discount on a second purchase.
-- **The smoke test** (`scripts/smoke-test.sh`) buys through the real API with SQL Server and RabbitMQ running.
+- **API tests** start the real app and call its endpoints, with SQL Server and RabbitMQ in temporary containers ([Testcontainers](https://dotnet.testcontainers.org/)). They cover purchases, error responses, simultaneous requests and events.
+- **The smoke test** (`scripts/smoke-test.sh`) is run separately, against the Docker Compose stack.
 
-[GitHub Actions](.github/workflows/ci.yml) runs all three on every pull request and every push to `main`.
+To run only the tests that don't need Docker, use `dotnet test --filter "FullyQualifiedName!~Shop.Tests.Api"`.
+
+[GitHub Actions](.github/workflows/ci.yml) runs all of them on every pull request and every push to `main`.
 
 ## Current limitations
 
@@ -107,7 +110,7 @@ dotnet test
 
 ## Tech stack
 
-.NET 10, ASP.NET Core, EF Core 10, SQL Server 2022, RabbitMQ, Rebus, xUnit, Moq, AwesomeAssertions, Docker Compose and GitHub Actions.
+.NET 10, ASP.NET Core, EF Core 10, SQL Server 2022, RabbitMQ, Rebus, xUnit, Moq, AwesomeAssertions, Testcontainers, Docker Compose and GitHub Actions.
 
 ## License
 

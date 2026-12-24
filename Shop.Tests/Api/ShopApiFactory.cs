@@ -1,0 +1,41 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Shop.Infrastructure.DataAccess;
+using Testcontainers.MsSql;
+using Testcontainers.RabbitMq;
+
+namespace Shop.Tests.Api;
+
+/// <summary>Starts the real app against SQL Server and RabbitMQ in containers. Needs Docker.</summary>
+public class ShopApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
+{
+    private readonly MsSqlContainer _sqlServer =
+        new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
+
+    private readonly RabbitMqContainer _rabbitMq =
+        new RabbitMqBuilder("rabbitmq:3-management").WithUsername("guest").WithPassword("guest").Build();
+
+    public Task InitializeAsync() => Task.WhenAll(_sqlServer.StartAsync(), _rabbitMq.StartAsync());
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseSetting("ConnectionStrings:DefaultConnection", _sqlServer.GetConnectionString());
+        builder.UseSetting("Database:MigrateOnStartup", "true");
+        builder.UseSetting("RabbitMqOptions:Host", _rabbitMq.Hostname);
+        builder.UseSetting("RabbitMqOptions:Port", _rabbitMq.GetMappedPublicPort(5672).ToString());
+    }
+
+    public async Task<T> QueryAsync<T>(Func<ShopDbContext, Task<T>> query)
+    {
+        await using var scope = Services.CreateAsyncScope();
+        return await query(scope.ServiceProvider.GetRequiredService<ShopDbContext>());
+    }
+
+    async Task IAsyncLifetime.DisposeAsync()
+    {
+        await base.DisposeAsync();
+        await _rabbitMq.DisposeAsync();
+        await _sqlServer.DisposeAsync();
+    }
+}
