@@ -1,10 +1,10 @@
-using Rebus.Handlers;
+using Shop.Domain.Contracts;
 
 namespace Shop.Domain.Events.Basket;
 
-public class BasketItemRemovedEventConsumer : IHandleMessages<BasketItemRemovedEvent>
+public class BasketItemRemovedEventConsumer(IInbox inbox) : IdempotentConsumer<BasketItemRemovedEvent>(inbox)
 {
-    public async Task Handle(BasketItemRemovedEvent message)
+    protected override async Task HandleOnce(BasketItemRemovedEvent message)
     {
         var item = message.Item;
         Console.WriteLine($"Item removed from basket: {item.Product.Title}");

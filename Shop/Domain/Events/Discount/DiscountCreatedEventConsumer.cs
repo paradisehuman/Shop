@@ -1,10 +1,10 @@
-using Rebus.Handlers;
+using Shop.Domain.Contracts;
 
 namespace Shop.Domain.Events.Discount;
 
-public class DiscountCreatedEventConsumer : IHandleMessages<DiscountCreatedEvent>
+public class DiscountCreatedEventConsumer(IInbox inbox) : IdempotentConsumer<DiscountCreatedEvent>(inbox)
 {
-    public async Task Handle(DiscountCreatedEvent message)
+    protected override async Task HandleOnce(DiscountCreatedEvent message)
     {
         var discount = message.Discount;
         Console.WriteLine($"New discount created for customer {discount.CustomerId}: {discount.Title}, Value: {discount.Value * 100}%");

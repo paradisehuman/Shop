@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Shop.Domain.Contracts;
 using Shop.Domain.Entities;
 using Shop.Domain.Events;
+using Shop.Infrastructure.Inbox;
 using Shop.Infrastructure.Outbox;
 
 namespace Shop.Infrastructure.DataAccess;
@@ -14,6 +15,7 @@ public class ShopDbContext : DbContext
     public DbSet<Discount> Discounts { get; set; }
     public DbSet<Order> Orders { get; set; }
     public DbSet<OutboxMessage> OutboxMessages { get; set; }
+    public DbSet<InboxMessage> InboxMessages { get; set; }
 
     public ShopDbContext(DbContextOptions<ShopDbContext> options)
         : base(options)
@@ -46,6 +48,9 @@ public class ShopDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<OutboxMessage>().Property(m => m.Type).HasMaxLength(200);
+
+        modelBuilder.Entity<InboxMessage>().HasKey(m => new { m.EventId, m.Consumer });
+        modelBuilder.Entity<InboxMessage>().Property(m => m.Consumer).HasMaxLength(200);
         
         modelBuilder.Ignore<DomainEvent>();
 

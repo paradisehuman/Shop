@@ -8,7 +8,7 @@ Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design. 
 - **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock. Two customers can't both get the last item.
 - **Baskets** belong to a customer and are locked once purchased.
 - **Checkout** completes the basket, saves an order and gives the customer 5% off their next purchase. Each discount works once.
-- **Domain events**, such as `BasketCompletedEvent`, are saved with the change that caused them, then sent to RabbitMQ and handled by Rebus consumers. If RabbitMQ is down, they wait and are sent later.
+- **Domain events**, such as `BasketCompletedEvent`, are saved with the change that caused them, then sent to RabbitMQ and handled by Rebus consumers. If RabbitMQ is down, they wait and are sent later. If one arrives twice, it is handled once.
 
 ## Run it
 
@@ -33,7 +33,7 @@ To see a complete purchase, leave the stack running and use a second terminal:
 ./scripts/smoke-test.sh
 ```
 
-It creates a product and a customer, buys twice, and checks that the second purchase is 5% cheaper. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, and checks that the event still arrives once RabbitMQ is back.
+It creates a product and a customer, buys twice, and checks that the second purchase is 5% cheaper. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back.
 
 ## Architecture
 
@@ -47,6 +47,8 @@ flowchart LR
         Services --> Repositories["Repositories<br/>EF Core"]
         Outbox["Outbox<br/>background service"]
         Consumers["Rebus<br/>consumers"]
+        Inbox["Inbox<br/>skips repeats"]
+        Consumers --> Inbox
     end
 
     Repositories -->|"changes and events,<br/>one transaction"| SQL[(SQL Server)]
@@ -60,7 +62,7 @@ flowchart LR
 | `Shop/Controllers` | HTTP endpoints |
 | `Shop/Application` | Services that coordinate each use case |
 | `Shop/Domain` | Entities, value objects, events and repository interfaces |
-| `Shop/Infrastructure` | EF Core, migrations, repositories, the outbox and RabbitMQ publishing |
+| `Shop/Infrastructure` | EF Core, migrations, repositories, the outbox, the inbox and RabbitMQ publishing |
 | `Shop.Tests` | Unit and integration tests |
 
 The reasons behind the design are in the [architecture decision record](docs/adr/adr.md).
@@ -100,7 +102,8 @@ dotnet test
 
 ## Current limitations
 
-- An event can be delivered twice, for example if the app stops right after sending it, so consumers must handle duplicates. The current ones only log.
+- Event consumers only log what they receive.
+- The inbox keeps one row per handled event, and nothing deletes old rows yet.
 
 ## Tech stack
 

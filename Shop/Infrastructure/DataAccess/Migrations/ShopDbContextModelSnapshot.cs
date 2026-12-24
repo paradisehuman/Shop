@@ -193,6 +193,23 @@ namespace Shop.Infrastructure.DataAccess.Migrations
                     b.ToTable("Products");
                 });
 
+            modelBuilder.Entity("Shop.Infrastructure.Inbox.InboxMessage", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Consumer")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("HandledOn")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("EventId", "Consumer");
+
+                    b.ToTable("InboxMessages");
+                });
+
             modelBuilder.Entity("Shop.Infrastructure.Outbox.OutboxMessage", b =>
                 {
                     b.Property<long>("Id")
