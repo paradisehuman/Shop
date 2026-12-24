@@ -6,7 +6,7 @@ using Shop.Domain.ValueObjects;
 
 namespace Shop.Domain.Entities;
 
-public class Product : IAggregateRoot
+public class Product : IAggregateRoot, IHasDomainEvents
 {
     public Guid Id { get; private set; }
     public string Picture { get; private set; }
@@ -42,6 +42,7 @@ public class Product : IAggregateRoot
     }
 
     private readonly List<DomainEvent> _domainEvents = [];
+    [JsonIgnore]
     public IReadOnlyCollection<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
     private void AddDomainEvent(DomainEvent domainEvent)

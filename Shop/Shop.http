@@ -1,6 +1,37 @@
-@Shop_HostAddress = http://localhost:5239
+@host = http://localhost:8080
+@customerId = paste-the-returned-id
+@productId = paste-the-returned-id
+@basketId = paste-the-returned-id
 
-GET {{Shop_HostAddress}}/weatherforecast/
-Accept: application/json
+### Create a product
+POST {{host}}/api/Product
+Content-Type: application/json
 
-###
+{ "picture": "https://example.com/mug.jpg", "title": "Mug", "description": "Blue mug", "price": 100, "stock": 10 }
+
+### Create a customer
+POST {{host}}/api/Customer
+Content-Type: application/json
+
+{ "firstName": "Sam" }
+
+### Create a basket
+POST {{host}}/api/Basket
+Content-Type: application/json
+
+{ "customerId": "{{customerId}}" }
+
+### Add an item
+PUT {{host}}/api/Basket
+Content-Type: application/json
+
+{ "basketId": "{{basketId}}", "productId": "{{productId}}", "quantity": 2 }
+
+### Check out
+POST {{host}}/checkout
+Content-Type: application/json
+
+{ "basketId": "{{basketId}}", "customerId": "{{customerId}}" }
+
+### List the customer's orders
+GET {{host}}/api/Order?customerId={{customerId}}

@@ -7,9 +7,9 @@ namespace Shop.Controllers;
 public class CheckoutController(ICheckoutService checkoutService) : ControllerBase
 {
     [HttpPost("checkout")]
-    public async Task<IActionResult> Checkout(Guid basketId, Guid customerId)
+    public async Task<IActionResult> Checkout(CheckoutRequest request)
     {
-        await checkoutService.CheckoutAsync(basketId, customerId);
+        await checkoutService.CheckoutAsync(request.BasketId, request.CustomerId);
 
         return Ok("Purchase completed and discount for next purchase granted.");
     }

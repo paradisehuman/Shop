@@ -1,11 +1,9 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Moq;
 using Shop.Application.Services;
 using Shop.Domain.Entities;
 using Shop.Domain.Enums;
 using Shop.Domain.Exceptions;
-using Shop.Infrastructure.Contracts;
 using Shop.Infrastructure.DataAccess;
 using Shop.Infrastructure.Repositories;
 
@@ -23,16 +21,15 @@ public class CheckoutDiscountTests
 
     public CheckoutDiscountTests()
     {
-        var dispatcher = Mock.Of<IDomainEventDispatcher>();
         _db = new ShopDbContext(new DbContextOptionsBuilder<ShopDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options);
 
         var discountRepository = new DiscountRepository(_db);
-        _products = new ProductService(new ProductRepository(_db, dispatcher));
-        var customerRepository = new CustomerRepository(_db, dispatcher);
+        _products = new ProductService(new ProductRepository(_db));
+        var customerRepository = new CustomerRepository(_db);
         _customers = new CustomerService(customerRepository);
-        _baskets = new BasketService(new BasketRepository(_db, dispatcher), _products, discountRepository,
+        _baskets = new BasketService(new BasketRepository(_db), _products, discountRepository,
             new DiscountService(discountRepository), customerRepository);
         _orders = new OrderService(new OrderRepository(_db), customerRepository);
         _checkout = new CheckoutService(_baskets, _orders);

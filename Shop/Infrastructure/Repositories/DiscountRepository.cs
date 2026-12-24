@@ -30,8 +30,6 @@ public class DiscountRepository : IDiscountRepository
         {
             _dbContext.Discounts.Update(discount);
         }
-        
-        discount.ClearDomainEvents();
 
         await _dbContext.SaveChangesAsync();
     }

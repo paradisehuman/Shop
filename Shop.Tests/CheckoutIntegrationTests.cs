@@ -1,11 +1,8 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
-using Moq;
 using Shop.Application.Services;
 using Shop.Domain.Entities;
 using Shop.Domain.Enums;
-using Shop.Domain.Events;
-using Shop.Infrastructure.Contracts;
 using Shop.Infrastructure.DataAccess;
 using Shop.Infrastructure.Repositories;
 
@@ -17,13 +14,9 @@ public class CheckoutIntegrationTests
     private readonly BasketService _basketService;
     private readonly ProductService _productService;
     private readonly CustomerService _customerService;
-    private readonly Mock<IDomainEventDispatcher> _mockDispatcher;
 
     public CheckoutIntegrationTests()
     {
-        // Mock the Domain Event Dispatcher
-        _mockDispatcher = new Mock<IDomainEventDispatcher>();
-
         // Use InMemory provider to simulate the database
         var options = new DbContextOptionsBuilder<ShopDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()) // unique database for each test
@@ -32,9 +25,9 @@ public class CheckoutIntegrationTests
         _dbContext = new ShopDbContext(options);
 
         // Set up repositories and services for integration testing
-        var basketRepository = new BasketRepository(_dbContext, _mockDispatcher.Object);
-        var productRepository = new ProductRepository(_dbContext, _mockDispatcher.Object);
-        var customerRepository = new CustomerRepository(_dbContext, _mockDispatcher.Object);
+        var basketRepository = new BasketRepository(_dbContext);
+        var productRepository = new ProductRepository(_dbContext);
+        var customerRepository = new CustomerRepository(_dbContext);
         var discountRepository = new DiscountRepository(_dbContext);
 
         // Set up services
@@ -85,7 +78,7 @@ public class CheckoutIntegrationTests
         order.Should().NotBeNull();
         order?.TotalPrice.Value.Should().Be(100m); // 50 * 2 = 100
 
-        // Verify that the domain event was dispatched
-        _mockDispatcher.Verify(x => x.Dispatch(It.IsAny<DomainEvent>()), Times.AtLeastOnce);
+        // Verify that the events are waiting in the outbox
+        (await _dbContext.OutboxMessages.AnyAsync()).Should().BeTrue();
     }
 }

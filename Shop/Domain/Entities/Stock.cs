@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+using Shop.Domain.Contracts;
 using Shop.Domain.Exceptions;
 using Shop.Domain.Events;
 using Shop.Domain.Events.Product;
@@ -5,7 +7,7 @@ using Shop.Domain.Events.Stock;
 
 namespace Shop.Domain.Entities;
 
-public class Stock
+public class Stock : IHasDomainEvents
 {
     public int Quantity { get; private set; }
     
@@ -54,6 +56,7 @@ public class Stock
     }
     
     private readonly List<DomainEvent> _domainEvents = [];
+    [JsonIgnore]
     public IReadOnlyCollection<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
     
     private void AddDomainEvent(DomainEvent domainEvent)

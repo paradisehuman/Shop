@@ -6,7 +6,7 @@ using Shop.Domain.Events.Customer;
 
 namespace Shop.Domain.Entities;
 
-public class Customer : IAggregateRoot
+public class Customer : IAggregateRoot, IHasDomainEvents
 {
     [JsonInclude] // the setter is private, so event consumers would otherwise read an empty id
     public Guid Id { get; private set; }
@@ -25,6 +25,7 @@ public class Customer : IAggregateRoot
     }
 
     private readonly List<DomainEvent> _domainEvents = [];
+    [JsonIgnore]
     public IReadOnlyCollection<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
     protected void AddDomainEvent(DomainEvent eventItem)
