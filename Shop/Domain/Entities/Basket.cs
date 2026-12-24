@@ -8,15 +8,15 @@ using Shop.Domain.ValueObjects;
 
 namespace Shop.Domain.Entities;
 
-public class Basket: IAggregateRoot
+public class Basket : IAggregateRoot, IHasDomainEvents
 {
     [JsonInclude] // the setter is private, so event consumers would otherwise read an empty id
     public Guid Id { get; private set; }
-    public List<BasketItem> Items { get; private set; } = [];
-    public Guid? DiscountId { get; private set; }
-    public Discount? Discount { get; private set; }
+    [JsonInclude] public List<BasketItem> Items { get; private set; } = [];
+    [JsonInclude] public Guid? DiscountId { get; private set; }
+    [JsonInclude] public Discount? Discount { get; private set; }
     public Guid CustomerId { get; private set; }
-    public BasketStatus Status { get; private set; }
+    [JsonInclude] public BasketStatus Status { get; private set; }
 
     private readonly List<DomainEvent> _domainEvents = [];
 
@@ -117,6 +117,7 @@ public class Basket: IAggregateRoot
         AddDomainEvent(new BasketCompletedEvent(this));
     }
 
+    [JsonIgnore]
     public IReadOnlyCollection<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
     protected void AddDomainEvent(DomainEvent domainEvent)

@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Rebus.Config;
 using Rebus.Serialization.Json;
@@ -15,6 +13,7 @@ using Shop.Infrastructure;
 using Shop.Infrastructure.Contracts;
 using Shop.Infrastructure.DataAccess;
 using Shop.Infrastructure.Options;
+using Shop.Infrastructure.Outbox;
 using Shop.Infrastructure.Repositories;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -31,7 +30,9 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddDbContext<ShopDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
-builder.Services.AddScoped<IDomainEventDispatcher, RabbitMqDomainEventDispatcher>();
+builder.Services.AddScoped<IDomainEventDispatcher, RabbitMqDomainEventDispatcher>()
+    .AddScoped<OutboxProcessor>()
+    .AddHostedService<OutboxBackgroundService>();
 
 builder.Services.AddScoped<ICustomerService, CustomerService>()
     .AddScoped<ICustomerRepository, CustomerRepository>()
@@ -52,10 +53,7 @@ builder.Services.AutoRegisterHandlersFromAssemblyOf<Program>();
 builder.Services.AddRebus(
     configure => configure
         .Transport(t => t.UseRabbitMq(rabbitMq.ConnectionString, "shop-events"))
-        .Serialization(s => s.UseSystemTextJson(new JsonSerializerOptions
-        {
-            Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
-        })),
+        .Serialization(s => s.UseSystemTextJson(EventJson.Options)),
     onCreated: async bus =>
     {
         await bus.Subscribe<CustomerCreatedEvent>();

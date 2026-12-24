@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using Shop.Domain.Contracts;
 using Shop.Domain.Entities;
 using Shop.Domain.Events;
+using Shop.Infrastructure.Outbox;
 
 namespace Shop.Infrastructure.DataAccess;
 
@@ -11,14 +13,39 @@ public class ShopDbContext : DbContext
     public DbSet<Customer> Customers { get; set; }
     public DbSet<Discount> Discounts { get; set; }
     public DbSet<Order> Orders { get; set; }
+    public DbSet<OutboxMessage> OutboxMessages { get; set; }
 
     public ShopDbContext(DbContextOptions<ShopDbContext> options)
         : base(options)
     {
     }
 
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        MoveEventsToOutbox();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        MoveEventsToOutbox();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    /// <summary>Events are saved in the same transaction as the changes that raised them.</summary>
+    private void MoveEventsToOutbox()
+    {
+        var sources = ChangeTracker.Entries<IHasDomainEvents>().Select(e => e.Entity).ToList();
+        var events = sources.SelectMany(s => s.DomainEvents).OrderBy(e => e.OccurredOn).ToList();
+
+        OutboxMessages.AddRange(events.Select(e => new OutboxMessage(e)));
+        sources.ForEach(s => s.ClearDomainEvents());
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<OutboxMessage>().Property(m => m.Type).HasMaxLength(200);
         
         modelBuilder.Ignore<DomainEvent>();
         

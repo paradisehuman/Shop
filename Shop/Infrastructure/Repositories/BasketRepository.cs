@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Shop.Domain.Contracts;
 using Shop.Domain.Entities;
 using Shop.Domain.Enums;
-using Shop.Infrastructure.Contracts;
 using Shop.Infrastructure.DataAccess;
 
 namespace Shop.Infrastructure.Repositories;
@@ -10,12 +9,10 @@ namespace Shop.Infrastructure.Repositories;
 public class BasketRepository : IBasketRepository
 {
     private readonly ShopDbContext _dbContext;
-    private readonly IDomainEventDispatcher _dispatcher;
 
-    public BasketRepository(ShopDbContext dbContext, IDomainEventDispatcher dispatcher)
+    public BasketRepository(ShopDbContext dbContext)
     {
         _dbContext = dbContext;
-        _dispatcher = dispatcher;
     }
 
     public Basket? GetById(Guid id)
@@ -43,8 +40,5 @@ public class BasketRepository : IBasketRepository
         }
 
         await _dbContext.SaveChangesAsync();
-
-        await _dispatcher.DispatchAll(basket.DomainEvents);
-        basket.ClearDomainEvents();
     }
 }

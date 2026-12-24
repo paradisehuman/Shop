@@ -1,3 +1,4 @@
+using Shop.Domain.Contracts;
 using Shop.Domain.Exceptions;
 using System.Text.Json.Serialization;
 using Shop.Domain.Enums;
@@ -6,15 +7,15 @@ using Shop.Domain.Events.Discount;
 
 namespace Shop.Domain.Entities;
 
-public class Discount
+public class Discount : IHasDomainEvents
 {
     [JsonInclude] // the setter is private, so event consumers would otherwise read an empty id
     public Guid Id { get; private set; }
     public decimal Value { get; private set; }
     public string Title { get; private set; }
     public Guid CustomerId { get; private set; }
-    public Customer Customer { get; private set; }
-    public DiscountStatus Status { get; private set; }
+    [JsonInclude] public Customer Customer { get; private set; }
+    [JsonInclude] public DiscountStatus Status { get; private set; }
 
     private Discount() { } 
 
@@ -39,6 +40,7 @@ public class Discount
     }
 
     private readonly List<DomainEvent> _domainEvents = [];
+    [JsonIgnore]
     public IReadOnlyCollection<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();
     protected void AddDomainEvent(DomainEvent eventItem)
     {

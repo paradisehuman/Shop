@@ -8,7 +8,7 @@ Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design. 
 - **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock.
 - **Baskets** belong to a customer and are locked once purchased.
 - **Checkout** completes the basket, saves an order and gives the customer 5% off their next purchase. Each discount works once.
-- **Domain events**, such as `BasketCompletedEvent`, are published to RabbitMQ and handled by Rebus consumers.
+- **Domain events**, such as `BasketCompletedEvent`, are saved with the change that caused them, then sent to RabbitMQ and handled by Rebus consumers. If RabbitMQ is down, they wait and are sent later.
 
 ## Run it
 
@@ -33,7 +33,7 @@ To see a complete purchase, leave the stack running and use a second terminal:
 ./scripts/smoke-test.sh
 ```
 
-It creates a product and a customer, buys twice, and checks that the second purchase is 5% cheaper.
+It creates a product and a customer, buys twice, and checks that the second purchase is 5% cheaper. It then stops RabbitMQ briefly, buys again, and checks that the event still arrives once RabbitMQ is back.
 
 ## Architecture
 
@@ -45,12 +45,13 @@ flowchart LR
         Controllers --> Services["Application services<br/>Basket, Checkout, Product,<br/>Customer, Discount"]
         Services --> Domain["Domain<br/>Aggregates, value objects,<br/>domain events"]
         Services --> Repositories["Repositories<br/>EF Core"]
-        Repositories --> Dispatcher["Domain event<br/>dispatcher"]
+        Outbox["Outbox<br/>background service"]
         Consumers["Rebus<br/>consumers"]
     end
 
-    Repositories --> SQL[(SQL Server)]
-    Dispatcher -->|publish| MQ[[RabbitMQ]]
+    Repositories -->|"changes and events,<br/>one transaction"| SQL[(SQL Server)]
+    SQL -->|waiting events| Outbox
+    Outbox -->|publish| MQ[[RabbitMQ]]
     MQ -->|consume| Consumers
 ```
 
@@ -59,16 +60,16 @@ flowchart LR
 | `Shop/Controllers` | HTTP endpoints |
 | `Shop/Application` | Services that coordinate each use case |
 | `Shop/Domain` | Entities, value objects, events and repository interfaces |
-| `Shop/Infrastructure` | EF Core, migrations, repositories and RabbitMQ publishing |
+| `Shop/Infrastructure` | EF Core, migrations, repositories, the outbox and RabbitMQ publishing |
 | `Shop.Tests` | Unit and integration tests |
 
 The reasons behind the design are in the [architecture decision record](docs/adr/adr.md).
 
 ## API
 
-Parameters are query parameters unless shown in the path. Creating a product, customer or basket returns its ID, for example `{"id":"..."}`.
+`POST` and `PUT` take a JSON body. `GET` and `DELETE` take query parameters, unless shown in the path. Creating a product, customer or basket returns its ID, for example `{"id":"..."}`.
 
-| Method | Path | Parameters |
+| Method | Path | Fields or parameters |
 | --- | --- | --- |
 | `POST` | `/api/Product` | `picture`, `title`, `description`, `price`, `stock` |
 | `POST` | `/api/Customer` | `firstName` |
@@ -99,8 +100,7 @@ dotnet test
 
 ## Current limitations
 
-- Events are published right after the database save. If RabbitMQ is down at that moment, the change is kept but its event is lost. An outbox would close that gap.
-- Event consumers only log what they receive.
+- An event can be delivered twice, for example if the app stops right after sending it, so consumers must handle duplicates. The current ones only log.
 
 ## Tech stack
 

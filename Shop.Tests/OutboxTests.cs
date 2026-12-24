@@ -1,0 +1,166 @@
+using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
+using Shop.Domain.Entities;
+using Shop.Domain.Events;
+using Shop.Domain.Events.Basket;
+using Shop.Domain.Events.Customer;
+using Shop.Domain.Events.Discount;
+using Shop.Domain.Events.Stock;
+using Shop.Domain.ValueObjects;
+using Shop.Infrastructure.Contracts;
+using Shop.Infrastructure.DataAccess;
+using Shop.Infrastructure.Outbox;
+using Shop.Infrastructure.Repositories;
+
+namespace Shop.Tests;
+
+public class OutboxTests
+{
+    private readonly string _database = Guid.NewGuid().ToString();
+    private readonly FakeDispatcher _dispatcher = new();
+
+    [Fact]
+    public async Task Save_Should_StoreEventsWithTheChange()
+    {
+        await using var db = CreateDb();
+        var customer = new Customer("Test");
+
+        await new CustomerRepository(db).SaveAsync(customer);
+
+        customer.DomainEvents.Should().BeEmpty();
+        var stored = (await db.OutboxMessages.SingleAsync()).ReadEvent();
+        stored.Should().BeOfType<CustomerCreatedEvent>().Which.Customer.Id.Should().Be(customer.Id);
+    }
+
+    [Fact]
+    public async Task FailedSave_Should_StoreNothing()
+    {
+        await using (var db = CreateDb(new FailingSave()))
+        {
+            var act = () => new CustomerRepository(db).SaveAsync(new Customer("Test"));
+            await act.Should().ThrowAsync<DbUpdateException>();
+        }
+
+        await using var check = CreateDb();
+        (await check.OutboxMessages.AnyAsync()).Should().BeFalse();
+        (await check.Customers.AnyAsync()).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task OneSave_Should_StoreEventsOfEveryChangedEntity()
+    {
+        await using var db = CreateDb();
+        var product = new Product("picture", "Product", "Description", new Price(10m), new Stock(5));
+        var basket = new Basket(Guid.NewGuid());
+        db.AddRange(product, basket);
+        await db.SaveChangesAsync();
+        db.OutboxMessages.RemoveRange(db.OutboxMessages);
+
+        basket.AddItem(product, 2);
+        product.Stock.ReduceStock(2);
+        await db.SaveChangesAsync();
+
+        var stored = await db.OutboxMessages.OrderBy(m => m.Id).ToListAsync();
+        stored.Select(m => m.ReadEvent().GetType()).Should()
+            .Equal(typeof(BasketItemAddedEvent), typeof(ProductStockUpdatedEvent));
+    }
+
+    [Fact]
+    public async Task Processor_Should_KeepEventsUntilTheyAreSent()
+    {
+        await using (var db = CreateDb())
+        {
+            await new CustomerRepository(db).SaveAsync(new Customer("First"));
+            await new CustomerRepository(db).SaveAsync(new Customer("Second"));
+        }
+
+        _dispatcher.IsDown = true;
+        var send = () => SendPendingAsync();
+        await send.Should().ThrowAsync<IOException>();
+        (await CountPendingAsync()).Should().Be(2);
+
+        _dispatcher.IsDown = false;
+        await SendPendingAsync();
+        (await CountPendingAsync()).Should().Be(0);
+        _dispatcher.Sent.Cast<CustomerCreatedEvent>().Select(e => e.Customer.FirstName).Should().Equal("First", "Second");
+    }
+
+    [Fact]
+    public async Task UnreadableEvent_Should_NotBlockLaterEvents()
+    {
+        await using (var db = CreateDb())
+        {
+            var broken = new OutboxMessage(new CustomerCreatedEvent(new Customer("Broken")));
+            db.OutboxMessages.Add(broken).Property(m => m.Type).CurrentValue = "Shop.RemovedEvent";
+            await db.SaveChangesAsync();
+            await new CustomerRepository(db).SaveAsync(new Customer("Fine"));
+        }
+
+        await SendPendingAsync();
+
+        _dispatcher.Sent.Should().ContainSingle();
+        await using var check = CreateDb();
+        (await check.OutboxMessages.SingleAsync()).Error.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Events_Should_KeepAllData_When_StoredAndReadBack()
+    {
+        var product = new Product(Guid.NewGuid(), "picture", "Product", "Description", new Price(10m), new Stock(5));
+        var basket = new Basket(Guid.NewGuid());
+        basket.AddItem(product, 2);
+        var discount = new Discount(0.05m, "5% off", basket.CustomerId);
+        basket.ApplyDiscount(discount);
+        discount.MarkAsUsed();
+        basket.CompletePurchase();
+
+        foreach (var domainEvent in basket.DomainEvents.Append(new DiscountCreatedEvent(discount)))
+        {
+            var stored = new OutboxMessage(domainEvent);
+            var readBack = new OutboxMessage(stored.ReadEvent());
+
+            readBack.Payload.Should().Be(stored.Payload);
+            readBack.OccurredOn.Should().Be(domainEvent.OccurredOn);
+        }
+    }
+
+    private ShopDbContext CreateDb(params IInterceptor[] interceptors) =>
+        new(new DbContextOptionsBuilder<ShopDbContext>()
+            .UseInMemoryDatabase(_database)
+            .AddInterceptors(interceptors)
+            .Options);
+
+    private async Task SendPendingAsync()
+    {
+        await using var db = CreateDb();
+        await new OutboxProcessor(db, _dispatcher, NullLogger<OutboxProcessor>.Instance).SendPendingAsync();
+    }
+
+    private async Task<int> CountPendingAsync()
+    {
+        await using var db = CreateDb();
+        return await db.OutboxMessages.CountAsync();
+    }
+
+    private class FakeDispatcher : IDomainEventDispatcher
+    {
+        public bool IsDown { get; set; }
+        public List<DomainEvent> Sent { get; } = [];
+
+        public Task Dispatch(DomainEvent domainEvent)
+        {
+            if (IsDown) throw new IOException("RabbitMQ is down");
+            Sent.Add(domainEvent);
+            return Task.CompletedTask;
+        }
+    }
+
+    private class FailingSave : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            throw new DbUpdateException("Simulated failure");
+    }
+}
