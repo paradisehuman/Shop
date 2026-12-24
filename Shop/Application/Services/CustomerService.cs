@@ -6,10 +6,11 @@ namespace Shop.Application.Services;
 
 public class CustomerService(ICustomerRepository customerRepository) : ICustomerService
 {
-    public async Task CreateCustomerAsync(string firstName)
+    public async Task<Guid> CreateCustomerAsync(string firstName)
     {
         var customer = new Customer(firstName);
         await customerRepository.SaveAsync(customer);
+        return customer.Id;
     }
     
 }

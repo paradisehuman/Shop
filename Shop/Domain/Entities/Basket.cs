@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Shop.Domain.Contracts;
 using Shop.Domain.Enums;
 using Shop.Domain.Events;
@@ -8,6 +9,7 @@ namespace Shop.Domain.Entities;
 
 public class Basket: IAggregateRoot
 {
+    [JsonInclude] // the setter is private, so event consumers would otherwise read an empty id
     public Guid Id { get; private set; }
     public List<BasketItem> Items { get; private set; } = [];
     public Guid? DiscountId { get; private set; }
@@ -48,8 +50,16 @@ public class Basket: IAggregateRoot
         }
     }
 
+    // Used by EF Core, so loading a basket does not raise BasketCreatedEvent again.
+    private Basket()
+    {
+    }
+
+    [JsonConstructor]
     public Basket(Guid customerId)
     {
+        // Set here because BasketCreatedEvent copies the id before the basket is saved.
+        Id = Guid.NewGuid();
         CustomerId = customerId;
         Status = BasketStatus.Active;
         AddDomainEvent(new BasketCreatedEvent(this));

@@ -7,7 +7,7 @@ Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design. 
 
 - **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock.
 - **Baskets** belong to a customer and are locked once purchased.
-- **Checkout** completes the basket and gives the customer 5% off their next purchase. Each discount works once.
+- **Checkout** completes the basket, saves an order and gives the customer 5% off their next purchase. Each discount works once.
 - **Domain events**, such as `BasketCompletedEvent`, are published to RabbitMQ and handled by MassTransit consumers.
 
 ## Run it
@@ -66,7 +66,7 @@ The reasons behind the design are in the [architecture decision record](docs/adr
 
 ## API
 
-All parameters are query parameters.
+All parameters are query parameters. Creating a product, customer or basket returns its ID, for example `{"id":"..."}`.
 
 | Method | Path | Parameters |
 | --- | --- | --- |
@@ -95,8 +95,7 @@ dotnet test
 
 ## Current limitations
 
-- `POST` endpoints don't return the new ID yet, so the smoke test reads IDs from the database.
-- Orders are created during checkout but not saved. The completed basket is the stored record of a purchase.
+- Orders are saved at checkout, but there is no endpoint to read them yet.
 - Event consumers only log what they receive.
 
 ## Tech stack

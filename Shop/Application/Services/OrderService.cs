@@ -7,7 +7,7 @@ namespace Shop.Application.Services;
 
 public class OrderService(IOrderRepository orderRepository) : IOrderService
 {
-    public async Task CreateOrderAsync(Basket? basket, Price? finalPrice)
+    public void CreateOrder(Basket? basket, Price? finalPrice)
     {
         if (basket == null)
         {
@@ -21,6 +21,6 @@ public class OrderService(IOrderRepository orderRepository) : IOrderService
         
         var order = new Order(basket.CustomerId, basket.Items, finalPrice);
 
-        await orderRepository.SaveAsync(order);
+        orderRepository.Add(order);
     }
 }

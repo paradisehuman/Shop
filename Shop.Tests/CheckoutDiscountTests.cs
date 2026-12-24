@@ -50,6 +50,46 @@ public class CheckoutDiscountTests
     }
 
     [Fact]
+    public async Task Checkout_Should_SaveOrder()
+    {
+        var (product, customer) = await SeedAsync();
+
+        await BuyAsync(product, customer, 2);
+
+        _db.ChangeTracker.Clear();
+        var order = await _db.Orders.Include(o => o.Items).SingleAsync();
+        order.CustomerId.Should().Be(customer.Id);
+        order.TotalPrice.Value.Should().Be(200m);
+        var item = order.Items.Should().ContainSingle().Subject;
+        item.ProductId.Should().Be(product.Id);
+        item.UnitPrice.Value.Should().Be(100m);
+        item.Quantity.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Create_Should_ReturnSavedIds()
+    {
+        var productId = await _products.CreateProductAsync("picture", "Product", "Description", 100m, 10);
+        var customerId = await _customers.CreateCustomerAsync("Test");
+        var basketId = await _baskets.CreateBasketAsync(customerId);
+
+        _db.ChangeTracker.Clear();
+        (await _db.Products.SingleAsync()).Id.Should().Be(productId);
+        (await _db.Customers.SingleAsync()).Id.Should().Be(customerId);
+        (await _db.Baskets.SingleAsync()).Id.Should().Be(basketId);
+    }
+
+    [Fact]
+    public async Task LoadingBasket_Should_NotRaiseCreatedEventAgain()
+    {
+        var (_, customer) = await SeedAsync();
+        await _baskets.CreateBasketAsync(customer.Id);
+
+        _db.ChangeTracker.Clear();
+        (await _db.Baskets.SingleAsync()).DomainEvents.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Checkout_Should_RejectEmptyBasket()
     {
         var (_, customer) = await SeedAsync();

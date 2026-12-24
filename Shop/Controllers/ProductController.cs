@@ -9,9 +9,9 @@ namespace Shop.Controllers;
 public class ProductController(IProductService productService) : ControllerBase
 {
     [HttpPost]
-    public async Task<IActionResult> AddProduct(string picture, string title, string description, decimal price, int stock)
+    public async Task<ActionResult<CreatedIdResponse>> AddProduct(string picture, string title, string description, decimal price, int stock)
     {
-        await productService.CreateProductAsync(picture, title, description, price, stock);
-        return Ok();
+        var id = await productService.CreateProductAsync(picture, title, description, price, stock);
+        return Ok(new CreatedIdResponse(id));
     }
 }

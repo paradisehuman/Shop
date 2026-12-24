@@ -6,8 +6,8 @@ namespace Shop.Infrastructure.Repositories;
 
 public class OrderRepository(ShopDbContext dbContext) : IOrderRepository
 {
-    public Task SaveAsync(Order order)
+    public void Add(Order order)
     {
-        return Task.CompletedTask;
+        dbContext.Orders.Add(order);
     }
 }

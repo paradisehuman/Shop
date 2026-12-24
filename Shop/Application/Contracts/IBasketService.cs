@@ -4,7 +4,7 @@ namespace Shop.Application.Contracts;
 
 public interface IBasketService
 {
-    Task CreateBasketAsync(Guid customerId);
+    Task<Guid> CreateBasketAsync(Guid customerId);
     Task AddItemToBasketAsync(Guid basketId, Guid productId, int quantity);
     Task RemoveItemFromBasketAsync(Guid basketId, Guid productId);
     Task ApplyDiscountToBasket(Guid basketId, Guid customerId);

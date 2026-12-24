@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Shop.Domain.Entities;
 using Shop.Domain.Enums;
@@ -79,6 +80,21 @@ public class DomainTests
 
         basket.DomainEvents.Select(e => e.GetType()).Should().Equal(
             typeof(BasketCreatedEvent), typeof(BasketItemAddedEvent), typeof(BasketCompletedEvent));
+    }
+
+    [Fact]
+    public void BasketEvents_Should_KeepBasketId_When_SentAsJson()
+    {
+        var basket = new Basket(Guid.NewGuid());
+        basket.Id.Should().NotBeEmpty();
+
+        var created = JsonSerializer.Deserialize<BasketCreatedEvent>(
+            JsonSerializer.Serialize(new BasketCreatedEvent(basket)));
+        var completed = JsonSerializer.Deserialize<BasketCompletedEvent>(
+            JsonSerializer.Serialize(new BasketCompletedEvent(basket)));
+
+        created!.BasketId.Should().Be(basket.Id);
+        completed!.Basket.Id.Should().Be(basket.Id);
     }
 
     [Fact]

@@ -18,8 +18,8 @@ public class CheckoutService(IBasketService basketService, IOrderService orderSe
 
         var finalPrice = basket.TotalPrice;
 
-        await orderService.CreateOrderAsync(basket, finalPrice);
-
+        // CompletePurchase saves the order and the completed basket in one transaction.
+        orderService.CreateOrder(basket, finalPrice);
         await basketService.CompletePurchase(basketId, customerId);
     }
 }

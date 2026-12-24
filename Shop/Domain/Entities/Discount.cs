@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Shop.Domain.Enums;
 using Shop.Domain.Events;
 using Shop.Domain.Events.Discount;
@@ -6,6 +7,7 @@ namespace Shop.Domain.Entities;
 
 public class Discount
 {
+    [JsonInclude] // the setter is private, so event consumers would otherwise read an empty id
     public Guid Id { get; private set; }
     public decimal Value { get; private set; }
     public string Title { get; private set; }
