@@ -1,12 +1,12 @@
-using MassTransit;
+using Rebus.Handlers;
 
 namespace Shop.Domain.Events.Customer;
 
-public class CustomerCreatedEventConsumer : IConsumer<CustomerCreatedEvent>
+public class CustomerCreatedEventConsumer : IHandleMessages<CustomerCreatedEvent>
 {
-    public async Task Consume(ConsumeContext<CustomerCreatedEvent> context)
+    public async Task Handle(CustomerCreatedEvent message)
     {
-        var customer = context.Message.Customer;
+        var customer = message.Customer;
         Console.WriteLine($"New customer created: {customer.FirstName}");
         await Task.CompletedTask;
     }

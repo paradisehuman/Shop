@@ -1,12 +1,12 @@
-using MassTransit;
+using Rebus.Handlers;
 
 namespace Shop.Domain.Events.Product;
 
-public class ProductCreatedEventConsumer : IConsumer<ProductCreatedEvent>
+public class ProductCreatedEventConsumer : IHandleMessages<ProductCreatedEvent>
 {
-    public async Task Consume(ConsumeContext<ProductCreatedEvent> context)
+    public async Task Handle(ProductCreatedEvent message)
     {
-        var product = context.Message.Product;
+        var product = message.Product;
         Console.WriteLine($"Product created: {product.Title}");
         await Task.CompletedTask;
     }

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using FluentAssertions;
+using AwesomeAssertions;
 using Shop.Domain.Entities;
 using Shop.Domain.Enums;
 using Shop.Domain.Events.Basket;

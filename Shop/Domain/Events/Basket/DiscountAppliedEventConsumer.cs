@@ -1,13 +1,13 @@
-using MassTransit;
+using Rebus.Handlers;
 
 namespace Shop.Domain.Events.Basket;
 
-public class DiscountAppliedEventConsumer : IConsumer<DiscountAppliedEvent>
+public class DiscountAppliedEventConsumer : IHandleMessages<DiscountAppliedEvent>
 {
-    public async Task Consume(ConsumeContext<DiscountAppliedEvent> context)
+    public async Task Handle(DiscountAppliedEvent message)
     {
-        var basket = context.Message.Basket;
-        var discount = context.Message.Discount;
+        var basket = message.Basket;
+        var discount = message.Discount;
         Console.WriteLine($"Discount '{discount.Title}' applied to basket {basket.Id}");
         await Task.CompletedTask;
     }

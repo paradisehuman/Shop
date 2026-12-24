@@ -1,8 +1,8 @@
-using System.Net.Mime;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using MassTransit;
 using Microsoft.EntityFrameworkCore;
+using Rebus.Config;
+using Rebus.Serialization.Json;
 using Shop.Application.Contracts;
 using Shop.Application.Services;
 using Shop.Domain.Contracts;
@@ -43,89 +43,29 @@ builder.Services.AddScoped<ICustomerService, CustomerService>()
     .AddScoped<IOrderService, OrderService>()
     .AddScoped<IOrderRepository, OrderRepository>();
 
-builder.Services.AddMassTransit(x =>
-{
-    x.AddConsumers(typeof(Program).Assembly);
+var rabbitMq = builder.Configuration.GetSection("RabbitMqOptions").Get<RabbitMqOptions>()
+               ?? throw new InvalidOperationException("RabbitMqOptions is not configured.");
 
-    x.UsingRabbitMq((context, cfg) =>
+builder.Services.AutoRegisterHandlersFromAssemblyOf<Program>();
+builder.Services.AddRebus(
+    configure => configure
+        .Transport(t => t.UseRabbitMq(rabbitMq.ConnectionString, "shop-events"))
+        .Serialization(s => s.UseSystemTextJson(new JsonSerializerOptions
+        {
+            Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
+        })),
+    onCreated: async bus =>
     {
-        x.AddConsumer<CustomerCreatedEventConsumer>();
-        x.AddConsumer<ProductCreatedEventConsumer>();
-        x.AddConsumer<ProductStockUpdatedEventConsumer>();
-        x.AddConsumer<BasketCreatedEventConsumer>();
-        x.AddConsumer<BasketItemAddedEventConsumer>();
-        x.AddConsumer<BasketItemRemovedEventConsumer>();
-        x.AddConsumer<DiscountAppliedEventConsumer>();
-        x.AddConsumer<DiscountCreatedEventConsumer>();
-        x.AddConsumer<BasketCompletedEventConsumer>();
-        
-        
-        var rabbitMqOptions = builder.Configuration.GetSection("RabbitMqOptions").Get<RabbitMqOptions>();
-        
-        cfg.DefaultContentType = new ContentType("application/json");
-
-        cfg.UseRawJsonSerializer();
-
-        cfg.ConfigureJsonSerializerOptions(options =>
-        {
-            options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
-            return options;
-        });
-        cfg.Host(rabbitMqOptions?.Host, rabbitMqOptions!.Port, rabbitMqOptions.VirtualHost, h =>
-        {
-            h.Username(rabbitMqOptions.UserName);
-            h.Password(rabbitMqOptions.Password);
-        });
-        
-        cfg.ReceiveEndpoint("customer-created-event-queue", ep =>
-        {
-            ep.Durable = true;
-            ep.ConfigureConsumer<CustomerCreatedEventConsumer>(context);
-            ep.UseMessageRetry(r => r.Interval(3, TimeSpan.FromSeconds(5)));
-        });
-        
-        cfg.ReceiveEndpoint("product-created-event-queue", ep =>
-        {
-            ep.ConfigureConsumer<ProductCreatedEventConsumer>(context);
-        });
-
-        cfg.ReceiveEndpoint("product-stock-updated-event-queue", ep =>
-        {
-            ep.ConfigureConsumer<ProductStockUpdatedEventConsumer>(context);
-        });
-        
-        cfg.ReceiveEndpoint("basket-created-event-queue", ep =>
-        {
-            ep.ConfigureConsumer<BasketCreatedEventConsumer>(context);
-        });
-        
-        cfg.ReceiveEndpoint("basket-item-added-event-queue", ep =>
-        {
-            ep.ConfigureConsumer<BasketItemAddedEventConsumer>(context);
-        });
-        
-        cfg.ReceiveEndpoint("basket-item-removed-event-queue", ep =>
-        {
-            ep.ConfigureConsumer<BasketItemRemovedEventConsumer>(context);
-        });
-        
-        cfg.ReceiveEndpoint("discount-applied-event-queue", ep =>
-        {
-            ep.ConfigureConsumer<DiscountAppliedEventConsumer>(context);
-        });
-        
-        cfg.ReceiveEndpoint("discount-created-event-queue", ep =>
-        {
-            ep.ConfigureConsumer<DiscountCreatedEventConsumer>(context);
-        });
-        
-        cfg.ReceiveEndpoint("basket-completed-event-queue", ep =>
-        {
-            ep.ConfigureConsumer<BasketCompletedEventConsumer>(context);
-        });
-        
+        await bus.Subscribe<CustomerCreatedEvent>();
+        await bus.Subscribe<ProductCreatedEvent>();
+        await bus.Subscribe<ProductStockUpdatedEvent>();
+        await bus.Subscribe<BasketCreatedEvent>();
+        await bus.Subscribe<BasketItemAddedEvent>();
+        await bus.Subscribe<BasketItemRemovedEvent>();
+        await bus.Subscribe<DiscountAppliedEvent>();
+        await bus.Subscribe<DiscountCreatedEvent>();
+        await bus.Subscribe<BasketCompletedEvent>();
     });
-});
 
 var app = builder.Build();
 

@@ -8,7 +8,7 @@ Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design. 
 - **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock.
 - **Baskets** belong to a customer and are locked once purchased.
 - **Checkout** completes the basket, saves an order and gives the customer 5% off their next purchase. Each discount works once.
-- **Domain events**, such as `BasketCompletedEvent`, are published to RabbitMQ and handled by MassTransit consumers.
+- **Domain events**, such as `BasketCompletedEvent`, are published to RabbitMQ and handled by Rebus consumers.
 
 ## Run it
 
@@ -46,7 +46,7 @@ flowchart LR
         Services --> Domain["Domain<br/>Aggregates, value objects,<br/>domain events"]
         Services --> Repositories["Repositories<br/>EF Core"]
         Repositories --> Dispatcher["Domain event<br/>dispatcher"]
-        Consumers["MassTransit<br/>consumers"]
+        Consumers["Rebus<br/>consumers"]
     end
 
     Repositories --> SQL[(SQL Server)]
@@ -100,7 +100,7 @@ dotnet test
 
 ## Tech stack
 
-.NET 10, ASP.NET Core, EF Core 10, SQL Server 2022, RabbitMQ, MassTransit 8, xUnit, Moq, FluentAssertions, Docker Compose and GitHub Actions.
+.NET 10, ASP.NET Core, EF Core 10, SQL Server 2022, RabbitMQ, Rebus, xUnit, Moq, AwesomeAssertions, Docker Compose and GitHub Actions.
 
 ## License
 
