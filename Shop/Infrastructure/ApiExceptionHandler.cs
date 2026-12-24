@@ -1,26 +1,29 @@
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.EntityFrameworkCore;
 using Shop.Domain.Exceptions;
 
 namespace Shop.Infrastructure;
 
-/// <summary>Turns expected errors into 400 and 404 responses. Anything else stays a 500 without details.</summary>
+/// <summary>Turns expected errors into 400, 404 and 409 responses. Anything else stays a 500 without details.</summary>
 public class ApiExceptionHandler(IProblemDetailsService problemDetails) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken cancellationToken)
     {
-        int? status = exception switch
+        (int Status, string Detail)? error = exception switch
         {
-            NotFoundException => StatusCodes.Status404NotFound,
-            BusinessRuleException => StatusCodes.Status400BadRequest,
+            NotFoundException => (StatusCodes.Status404NotFound, exception.Message),
+            BusinessRuleException => (StatusCodes.Status400BadRequest, exception.Message),
+            DbUpdateConcurrencyException => (StatusCodes.Status409Conflict,
+                "Another request changed this data at the same time. Please try again."),
             _ => null
         };
-        if (status is null) return false;
+        if (error is null) return false;
 
-        context.Response.StatusCode = status.Value;
+        context.Response.StatusCode = error.Value.Status;
         return await problemDetails.TryWriteAsync(new ProblemDetailsContext
         {
             HttpContext = context,
-            ProblemDetails = { Status = status, Detail = exception.Message }
+            ProblemDetails = { Status = error.Value.Status, Detail = error.Value.Detail }
         });
     }
 }

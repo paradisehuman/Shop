@@ -36,7 +36,8 @@ public class BasketRepository : IBasketRepository
         }
         else
         {
-            _dbContext.Baskets.Update(basket);
+            // Always writes the basket row, so its row version also guards changes to its items.
+            _dbContext.Entry(basket).State = EntityState.Modified;
         }
 
         await _dbContext.SaveChangesAsync();

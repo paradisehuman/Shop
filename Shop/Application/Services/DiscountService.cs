@@ -7,9 +7,9 @@ namespace Shop.Application.Services;
 
 public class DiscountService(IDiscountRepository discountRepository) : IDiscountService
 {
-    public async Task ApplyDiscountForNextPurchase(Guid customerId)
+    public void ApplyDiscountForNextPurchase(Guid customerId)
     {
         var discount = new Discount(0.05m, "5% off next purchase", customerId);
-        await discountRepository.SaveAsync(discount);
+        discountRepository.Add(discount);
     }
 }

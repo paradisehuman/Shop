@@ -48,6 +48,12 @@ public class ShopDbContext : DbContext
         modelBuilder.Entity<OutboxMessage>().Property(m => m.Type).HasMaxLength(200);
         
         modelBuilder.Ignore<DomainEvent>();
+
+        // SQL Server changes this value on every update. A save fails if another request changed the row first.
+        foreach (var type in new[] { typeof(Product), typeof(Basket), typeof(Discount) })
+        {
+            modelBuilder.Entity(type).Property<byte[]>("RowVersion").IsRowVersion();
+        }
         
         modelBuilder.Entity<Product>()
             .OwnsOne(p => p.Stock, p => { p.Property(x => x.Quantity).HasColumnName("Stock").IsRequired(); });

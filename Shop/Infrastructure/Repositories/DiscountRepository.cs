@@ -20,17 +20,8 @@ public class DiscountRepository : IDiscountRepository
         return _dbContext.Discounts.FirstOrDefault(d => d.CustomerId == customerId && d.Status == DiscountStatus.Active);
     }
 
-    public async Task SaveAsync(Discount discount)
+    public void Add(Discount discount)
     {
-        if (_dbContext.Entry(discount).State == EntityState.Detached)
-        {
-            _dbContext.Discounts.Add(discount);
-        }
-        else
-        {
-            _dbContext.Discounts.Update(discount);
-        }
-
-        await _dbContext.SaveChangesAsync();
+        _dbContext.Discounts.Add(discount);
     }
 }
