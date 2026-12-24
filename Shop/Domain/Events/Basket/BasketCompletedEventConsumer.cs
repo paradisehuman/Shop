@@ -1,10 +1,10 @@
-using Rebus.Handlers;
+using Shop.Domain.Contracts;
 
 namespace Shop.Domain.Events.Basket;
 
-public class BasketCompletedEventConsumer : IHandleMessages<BasketCompletedEvent>
+public class BasketCompletedEventConsumer(IInbox inbox) : IdempotentConsumer<BasketCompletedEvent>(inbox)
 {
-    public async Task Handle(BasketCompletedEvent message)
+    protected override async Task HandleOnce(BasketCompletedEvent message)
     {
         var basket = message.Basket;
         Console.WriteLine($"Basket {basket.Id} for customer {basket.CustomerId} has been completed.");

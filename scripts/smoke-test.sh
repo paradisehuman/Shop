@@ -115,5 +115,15 @@ expect "orders from those checkouts" "$(query "SELECT COUNT(*) FROM Orders WHERE
 trap 'docker compose start rabbitmq >/dev/null 2>&1' EXIT
 docker compose stop rabbitmq >/dev/null 2>&1
 buy; expect "purchase total while RabbitMQ is down" "$total" 95
+# Copy the waiting events, so each one is really delivered twice.
+query "INSERT INTO OutboxMessages (Type, Payload, OccurredOn) SELECT Type, Payload, OccurredOn FROM OutboxMessages"
 docker compose start rabbitmq >/dev/null 2>&1
 expect_event "event was consumed after RabbitMQ came back" 90
+
+for _ in $(seq 30); do
+  [ "$(query "SELECT COUNT(*) FROM OutboxMessages")" = 0 ] && break
+  sleep 1
+done
+sleep 3 # let the consumers finish
+handled=$(docker compose logs api | grep -cF "Basket $basket for customer $customer has been completed")
+expect "times the event was handled after arriving twice" "$handled" 1

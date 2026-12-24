@@ -1,10 +1,10 @@
-using Rebus.Handlers;
+using Shop.Domain.Contracts;
 
 namespace Shop.Domain.Events.Basket;
 
-public class BasketItemAddedEventConsumer : IHandleMessages<BasketItemAddedEvent>
+public class BasketItemAddedEventConsumer(IInbox inbox) : IdempotentConsumer<BasketItemAddedEvent>(inbox)
 {
-    public async Task Handle(BasketItemAddedEvent message)
+    protected override async Task HandleOnce(BasketItemAddedEvent message)
     {
         var item = message.Item;
         Console.WriteLine($"Item added to basket: {item.Product.Title}, Quantity: {item.Quantity}");

@@ -12,6 +12,7 @@ using Shop.Domain.Events.Stock;
 using Shop.Infrastructure;
 using Shop.Infrastructure.Contracts;
 using Shop.Infrastructure.DataAccess;
+using Shop.Infrastructure.Inbox;
 using Shop.Infrastructure.Options;
 using Shop.Infrastructure.Outbox;
 using Shop.Infrastructure.Repositories;
@@ -32,6 +33,7 @@ builder.Services.AddDbContext<ShopDbContext>(options =>
 
 builder.Services.AddScoped<IDomainEventDispatcher, RabbitMqDomainEventDispatcher>()
     .AddScoped<OutboxProcessor>()
+    .AddScoped<IInbox, EventInbox>()
     .AddHostedService<OutboxBackgroundService>();
 
 builder.Services.AddScoped<ICustomerService, CustomerService>()

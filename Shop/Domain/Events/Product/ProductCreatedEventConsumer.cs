@@ -1,10 +1,10 @@
-using Rebus.Handlers;
+using Shop.Domain.Contracts;
 
 namespace Shop.Domain.Events.Product;
 
-public class ProductCreatedEventConsumer : IHandleMessages<ProductCreatedEvent>
+public class ProductCreatedEventConsumer(IInbox inbox) : IdempotentConsumer<ProductCreatedEvent>(inbox)
 {
-    public async Task Handle(ProductCreatedEvent message)
+    protected override async Task HandleOnce(ProductCreatedEvent message)
     {
         var product = message.Product;
         Console.WriteLine($"Product created: {product.Title}");

@@ -1,10 +1,10 @@
-using Rebus.Handlers;
+using Shop.Domain.Contracts;
 
 namespace Shop.Domain.Events.Basket;
 
-public class DiscountAppliedEventConsumer : IHandleMessages<DiscountAppliedEvent>
+public class DiscountAppliedEventConsumer(IInbox inbox) : IdempotentConsumer<DiscountAppliedEvent>(inbox)
 {
-    public async Task Handle(DiscountAppliedEvent message)
+    protected override async Task HandleOnce(DiscountAppliedEvent message)
     {
         var basket = message.Basket;
         var discount = message.Discount;
