@@ -6,6 +6,7 @@ using Shop.Application.Services;
 using Shop.Application.Contracts;
 using Shop.Domain.Contracts;
 using Shop.Domain.Enums;
+using Shop.Domain.Exceptions;
 
 public class UnitTests
 {
@@ -23,7 +24,7 @@ public class UnitTests
         var mockProductService = new Mock<IProductService>();
         mockProductService.Setup(x => x.GetById(productId)).Returns(product);
 
-        var basketService = new BasketService(mockBasketRepository.Object, mockProductService.Object, null, null);
+        var basketService = new BasketService(mockBasketRepository.Object, mockProductService.Object, null, null, null);
 
         // Act
         await basketService.AddItemToBasketAsync(basketId, productId, 1);
@@ -69,7 +70,7 @@ public class UnitTests
         var product = new Product("Test Picture","Test Product", "Description", new Price(50m), new Stock(2));
 
         // Act & Assert
-        Assert.Throws<InvalidOperationException>(() => product.Stock.ReduceStock(3));
+        Assert.Throws<BusinessRuleException>(() => product.Stock.ReduceStock(3));
     }
     
     [Fact]

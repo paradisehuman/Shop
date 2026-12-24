@@ -1,3 +1,4 @@
+using Shop.Domain.Exceptions;
 using Shop.Domain.Events;
 using Shop.Domain.Events.Product;
 using Shop.Domain.Events.Stock;
@@ -14,6 +15,7 @@ public class Stock
 
     public Stock(int quantity)
     {
+        if (quantity < 0) throw new BusinessRuleException("Stock cannot be negative.");
         Quantity = quantity;
     }
 
@@ -21,7 +23,7 @@ public class Stock
     {
         if (quantity <= 0)
         {
-            throw new ArgumentException("Quantity must be greater than zero.");
+            throw new BusinessRuleException("Quantity must be greater than zero.");
         }
 
         Quantity += quantity;
@@ -33,12 +35,12 @@ public class Stock
     {
         if (quantity <= 0)
         {
-            throw new ArgumentException("Quantity must be greater than zero.");
+            throw new BusinessRuleException("Quantity must be greater than zero.");
         }
 
         if (Quantity < quantity)
         {
-            throw new InvalidOperationException("Insufficient stock.");
+            throw new BusinessRuleException("Insufficient stock.");
         }
 
         Quantity -= quantity;

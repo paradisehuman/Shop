@@ -11,7 +11,7 @@ call() { curl -fsS -m 20 "$@"; }
 
 new_id() { call -X POST "$1" | sed -E 's/.*"id":"([^"]+)".*/\1/'; }
 
-# There are no read endpoints for stock or orders, so check those in SQL Server.
+# There is no read endpoint for stock, so check it in SQL Server.
 query() {
   docker compose exec -T sqlserver bash -c \
     '/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U SA -P "$MSSQL_SA_PASSWORD" -d ShopDb -h -1 -W -Q "SET NOCOUNT ON; $1"' \
@@ -46,7 +46,15 @@ expect() {
 buy; expect "first purchase total" "$total" 100
 buy; expect "second purchase total (5% off)" "$total" 95
 expect "remaining stock" "$(query "SELECT Stock FROM Products WHERE Id='$product'")" 8
-expect "saved orders total" "$(query "SELECT SUM(TotalPrice) FROM Orders WHERE CustomerId='$customer'")" 195
+expect "saved orders" "$(call "$base/api/Order?customerId=$customer" | grep -o '"totalPrice"' | wc -l | tr -d ' ')" 2
+
+status() { curl -s -m 20 -o /dev/null -w '%{http_code}' "$@"; }
+unknown="11111111-1111-1111-1111-111111111111"
+expect "status for unknown basket" "$(status -X POST "$base/checkout?basketId=$unknown&customerId=$customer")" 404
+expect "status for unknown order" "$(status "$base/api/Order/$unknown")" 404
+expect "status for basket of unknown customer" "$(status -X POST "$base/api/Basket?customerId=$unknown")" 404
+expect "status for buying a basket twice" "$(status -X POST "$base/checkout?basketId=$basket&customerId=$customer")" 400
+expect "status for negative price" "$(status -X POST "$base/api/Product?picture=p&title=t&description=d&price=-1&stock=1")" 400
 
 # The consumer logs this line, so it proves the event went through RabbitMQ and back.
 event="Basket $basket for customer $customer has been completed"

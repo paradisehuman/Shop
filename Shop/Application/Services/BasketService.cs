@@ -1,3 +1,4 @@
+using Shop.Domain.Exceptions;
 using Shop.Application.Contracts;
 using Shop.Domain.Contracts;
 using Shop.Domain.Entities;
@@ -8,11 +9,14 @@ public class BasketService(
     IBasketRepository basketRepository,
     IProductService productService,
     IDiscountRepository discountRepository,
-    IDiscountService discountService)
+    IDiscountService discountService,
+    ICustomerRepository customerRepository)
     : IBasketService
 {
     public async Task<Guid> CreateBasketAsync(Guid customerId)
     {
+        if (!await customerRepository.ExistsAsync(customerId)) throw new NotFoundException("Customer not found.");
+
         var basket = new Basket(customerId);
         await basketRepository.SaveAsync(basket);
         return basket.Id;
@@ -21,19 +25,20 @@ public class BasketService(
     public async Task AddItemToBasketAsync(Guid basketId, Guid productId, int quantity)
     {
         var basket = basketRepository.GetById(basketId);
-        if (basket == null) throw new ArgumentException("Basket not found.");
+        if (basket == null) throw new NotFoundException("Basket not found.");
 
         var product = productService.GetById(productId);
-        if (product == null) throw new ArgumentException("Product not found.");
+        if (product == null) throw new NotFoundException("Product not found.");
         
         if (!product.Stock.IsInStock(quantity))
         {
-            throw new InvalidOperationException($"Insufficient stock for product {product.Title}");
+            throw new BusinessRuleException($"Insufficient stock for product {product.Title}");
         }
         
-        await productService.ReduceStockAsync(productId, quantity);
-
+        // The basket goes first: if it refuses the item, the stock must stay untouched.
         basket.AddItem(product, quantity);
+
+        await productService.ReduceStockAsync(productId, quantity);
         
         await basketRepository.SaveAsync(basket);
     }
@@ -41,14 +46,14 @@ public class BasketService(
     public async Task RemoveItemFromBasketAsync(Guid basketId, Guid productId)
     {
         var basket = basketRepository.GetById(basketId);
-        if (basket == null) throw new ArgumentException("Basket not found.");
+        if (basket == null) throw new NotFoundException("Basket not found.");
         
         var item = basket.Items.FirstOrDefault(i => i.Product.Id == productId);
-        if (item == null) throw new ArgumentException("Item not found in the basket.");
+        if (item == null) throw new NotFoundException("Item not found in the basket.");
+
+        basket.RemoveItem(productId);
 
         await productService.AddStockAsync(productId, item.Quantity);
-        
-        basket.RemoveItem(productId);
         
         await basketRepository.SaveAsync(basket);
     }
@@ -58,7 +63,7 @@ public class BasketService(
         var basket = basketRepository.GetById(basketId);
         if (basket == null)
         {
-            throw new ArgumentException("Basket not found.");
+            throw new NotFoundException("Basket not found.");
         }
 
         var discount = discountRepository.GetActiveByCustomerId(customerId);
@@ -78,7 +83,7 @@ public class BasketService(
         var basket = basketRepository.GetById(basketId);
         if (basket == null)
         {
-            throw new ArgumentException("Basket not found.");
+            throw new NotFoundException("Basket not found.");
         }
 
         basket.CompletePurchase();
@@ -97,7 +102,7 @@ public class BasketService(
         var basket = basketRepository.GetById(basketId);
         if (basket == null)
         {
-            throw new ArgumentException("Basket not found.");
+            throw new NotFoundException("Basket not found.");
         }
 
         var finalPrice = basket.TotalPrice.Value;

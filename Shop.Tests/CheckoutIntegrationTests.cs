@@ -41,7 +41,8 @@ public class CheckoutIntegrationTests
         _productService = new ProductService(productRepository);
         var discountService = new DiscountService(discountRepository);
         _customerService = new CustomerService(customerRepository);
-        _basketService = new BasketService(basketRepository, _productService, discountRepository, discountService);
+        _basketService = new BasketService(basketRepository, _productService, discountRepository, discountService,
+            customerRepository);
     }
 
     [Fact]

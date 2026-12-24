@@ -66,7 +66,7 @@ The reasons behind the design are in the [architecture decision record](docs/adr
 
 ## API
 
-All parameters are query parameters. Creating a product, customer or basket returns its ID, for example `{"id":"..."}`.
+Parameters are query parameters unless shown in the path. Creating a product, customer or basket returns its ID, for example `{"id":"..."}`.
 
 | Method | Path | Parameters |
 | --- | --- | --- |
@@ -78,6 +78,10 @@ All parameters are query parameters. Creating a product, customer or basket retu
 | `GET` | `/api/Basket/get-basket-total-price` | `basketId` |
 | `GET` | `/api/Basket/get-all-discounted-prices` | none |
 | `POST` | `/checkout` | `basketId`, `customerId` |
+| `GET` | `/api/Order` | `customerId` |
+| `GET` | `/api/Order/{id}` | none |
+
+Unknown IDs return `404`. Invalid values and broken rules, such as buying more than is in stock, return `400`. Both use the standard [problem details](https://www.rfc-editor.org/rfc/rfc9457) format.
 
 ## Tests
 
@@ -95,7 +99,7 @@ dotnet test
 
 ## Current limitations
 
-- Orders are saved at checkout, but there is no endpoint to read them yet.
+- Events are published right after the database save. If RabbitMQ is down at that moment, the change is kept but its event is lost. An outbox would close that gap.
 - Event consumers only log what they receive.
 
 ## Tech stack
