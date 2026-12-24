@@ -61,6 +61,7 @@ This project implements an e-commerce system that handles product management, ba
 - **Entity Framework Core (EF Core)**: Used for data persistence and managing the database with migrations.
 - **Rebus**: Handles messaging for domain events and RabbitMQ integration. It replaced MassTransit, which needs a commercial license from version 9.
 - **Transactional outbox**: Events are saved in the same database transaction as the change that raised them, and a background service sends them to RabbitMQ. Events are not lost when RabbitMQ is down, but one can be delivered twice, so consumers must handle duplicates.
+- **Optimistic concurrency**: Products, baskets and discounts have a `rowversion` column, and each operation is saved in one transaction. When two requests change the same row, the second save fails and the API returns 409. This avoids holding locks, at the cost of an occasional retry for very popular products.
 - **RabbitMQ**: Used for event-driven communication between different parts of the system, particularly for domain events.
 
 ### 4. Key Modules and Components

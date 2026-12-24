@@ -2,5 +2,6 @@ namespace Shop.Application.Contracts;
 
 public interface IDiscountService
 {
-    Task ApplyDiscountForNextPurchase(Guid customerId);
+    /// <summary>Adds the discount to the current unit of work without saving it.</summary>
+    void ApplyDiscountForNextPurchase(Guid customerId);
 }

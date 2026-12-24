@@ -37,9 +37,9 @@ public class BasketService(
         
         // The basket goes first: if it refuses the item, the stock must stay untouched.
         basket.AddItem(product, quantity);
+        product.Stock.ReduceStock(quantity);
 
-        await productService.ReduceStockAsync(productId, quantity);
-        
+        // Saves the basket and the stock together.
         await basketRepository.SaveAsync(basket);
     }
 
@@ -52,13 +52,12 @@ public class BasketService(
         if (item == null) throw new NotFoundException("Item not found in the basket.");
 
         basket.RemoveItem(productId);
+        item.Product.Stock.IncreaseStock(item.Quantity);
 
-        await productService.AddStockAsync(productId, item.Quantity);
-        
         await basketRepository.SaveAsync(basket);
     }
 
-    public async Task ApplyDiscountToBasket(Guid basketId, Guid customerId)
+    public void ApplyDiscountToBasket(Guid basketId, Guid customerId)
     {
         var basket = basketRepository.GetById(basketId);
         if (basket == null)
@@ -72,9 +71,6 @@ public class BasketService(
         {
             basket.ApplyDiscount(discount);
             discount.MarkAsUsed();
-
-            await basketRepository.SaveAsync(basket!);
-            await discountRepository.SaveAsync(discount);
         }
     }
 
@@ -87,9 +83,9 @@ public class BasketService(
         }
 
         basket.CompletePurchase();
-        await basketRepository.SaveAsync(basket);
+        discountService.ApplyDiscountForNextPurchase(customerId);
 
-        await discountService.ApplyDiscountForNextPurchase(customerId);
+        await basketRepository.SaveAsync(basket);
     }
 
     public Basket? GetBasket(Guid basketId)

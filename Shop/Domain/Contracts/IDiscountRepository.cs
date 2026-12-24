@@ -5,5 +5,5 @@ namespace Shop.Domain.Contracts;
 public interface IDiscountRepository
 {
     Discount? GetActiveByCustomerId(Guid customerId);
-    Task SaveAsync(Discount discount);
+    void Add(Discount discount);
 }

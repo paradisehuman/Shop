@@ -92,6 +92,36 @@ public class CheckoutDiscountTests
     }
 
     [Fact]
+    public async Task Checkout_Should_SaveEverythingAtOnce()
+    {
+        var (product, customer) = await SeedAsync();
+        await BuyAsync(product, customer, 1);
+        var basket = await CreateBasketAsync(customer);
+        await _baskets.AddItemToBasketAsync(basket.Id, product.Id, 1);
+        var saves = 0;
+        _db.SavedChanges += (_, _) => saves++;
+
+        await _checkout.CheckoutAsync(basket.Id, customer.Id);
+
+        saves.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ChangingBasket_Should_SaveBasketAndStockAtOnce()
+    {
+        var (product, customer) = await SeedAsync();
+        var basket = await CreateBasketAsync(customer);
+        var saves = 0;
+        _db.SavedChanges += (_, _) => saves++;
+
+        await _baskets.AddItemToBasketAsync(basket.Id, product.Id, 1);
+        saves.Should().Be(1);
+
+        await _baskets.RemoveItemFromBasketAsync(basket.Id, product.Id);
+        saves.Should().Be(2);
+    }
+
+    [Fact]
     public async Task Checkout_Should_RejectEmptyBasket()
     {
         var (_, customer) = await SeedAsync();

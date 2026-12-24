@@ -13,11 +13,7 @@ public class ProductRepository(ShopDbContext dbContext) : IProductRepository
         {
             dbContext.Products.Add(product);
         }
-        else
-        {
-            dbContext.Products.Update(product);
-        }
-        
+
         await dbContext.SaveChangesAsync();
     }
     

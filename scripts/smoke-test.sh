@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Buys through the running Docker stack and checks prices, stock, orders, errors and events.
+# Buys through the running Docker stack and checks prices, stock, orders, errors, simultaneous requests and events.
 # It stops RabbitMQ for a moment to check that no event is lost.
 # Start the stack first: docker compose up --build -d
 set -euo pipefail
@@ -79,6 +79,38 @@ expect_post_status "status for buying a basket twice" /checkout "{\"basketId\":\
 expect_post_status "status for negative price" /api/Product '{"picture":"p","title":"t","description":"d","price":-1,"stock":1}' 400
 expect_post_status "status for missing price" /api/Product '{"picture":"p","title":"t","description":"d","stock":1}' 400
 expect_event "event was consumed" 15
+
+# Sends the same kind of request for every basket at once and counts how many succeed.
+count_parallel_successes() {
+  local dir; dir=$(mktemp -d)
+  local method=$1 path=$2 i=0 body
+  shift 2
+  for body in "$@"; do
+    i=$((i + 1))
+    status -X "$method" -H 'Content-Type: application/json' -d "$body" "$base$path" >"$dir/$i" &
+  done
+  wait
+  cat "$dir"/* | grep -o 200 | wc -l | tr -d ' '
+  rm -r "$dir"
+}
+
+last=$(new_id /api/Product "{\"picture\":\"p\",\"title\":\"last-$tag\",\"description\":\"d\",\"price\":100,\"stock\":1}")
+racer=$(new_id /api/Customer "{\"firstName\":\"racer\"}")
+adds=()
+for _ in $(seq 15); do
+  basket=$(new_id /api/Basket "{\"customerId\":\"$racer\"}")
+  adds+=("{\"basketId\":\"$basket\",\"productId\":\"$last\",\"quantity\":1}")
+done
+winners=$(count_parallel_successes PUT /api/Basket "${adds[@]}")
+expect "baskets that got the last item, of 15 at once" "$winners" 1
+expect "stock of the last item" "$(query "SELECT Stock FROM Products WHERE Id='$last'")" 0
+
+basket=$(query "SELECT BasketId FROM BasketItem WHERE ProductId='$last'")
+checkouts=()
+for _ in $(seq 15); do checkouts+=("{\"basketId\":\"$basket\",\"customerId\":\"$racer\"}"); done
+winners=$(count_parallel_successes POST /checkout "${checkouts[@]}")
+expect "successful checkouts of one basket, of 15 at once" "$winners" 1
+expect "orders from those checkouts" "$(query "SELECT COUNT(*) FROM Orders WHERE CustomerId='$racer'")" 1
 
 trap 'docker compose start rabbitmq >/dev/null 2>&1' EXIT
 docker compose stop rabbitmq >/dev/null 2>&1

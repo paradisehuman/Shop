@@ -5,7 +5,7 @@
 
 Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design. It covers the path from product to purchase:
 
-- **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock.
+- **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock. Two customers can't both get the last item.
 - **Baskets** belong to a customer and are locked once purchased.
 - **Checkout** completes the basket, saves an order and gives the customer 5% off their next purchase. Each discount works once.
 - **Domain events**, such as `BasketCompletedEvent`, are saved with the change that caused them, then sent to RabbitMQ and handled by Rebus consumers. If RabbitMQ is down, they wait and are sent later.
@@ -33,7 +33,7 @@ To see a complete purchase, leave the stack running and use a second terminal:
 ./scripts/smoke-test.sh
 ```
 
-It creates a product and a customer, buys twice, and checks that the second purchase is 5% cheaper. It then stops RabbitMQ briefly, buys again, and checks that the event still arrives once RabbitMQ is back.
+It creates a product and a customer, buys twice, and checks that the second purchase is 5% cheaper. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, and checks that the event still arrives once RabbitMQ is back.
 
 ## Architecture
 
@@ -82,7 +82,7 @@ The reasons behind the design are in the [architecture decision record](docs/adr
 | `GET` | `/api/Order` | `customerId` |
 | `GET` | `/api/Order/{id}` | none |
 
-Unknown IDs return `404`. Invalid values and broken rules, such as buying more than is in stock, return `400`. Both use the standard [problem details](https://www.rfc-editor.org/rfc/rfc9457) format.
+Unknown IDs return `404`. Invalid values and broken rules, such as buying more than is in stock, return `400`. If two requests change the same product or basket at once, one succeeds and the other gets `409` and can try again. All of these use the standard [problem details](https://www.rfc-editor.org/rfc/rfc9457) format.
 
 ## Tests
 
