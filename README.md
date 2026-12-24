@@ -105,6 +105,7 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 
 ## Current limitations
 
+- Stock in a basket stays reserved until the item is removed or bought, so an abandoned basket holds it forever. Reservations that expire would fix this: a background job would return the stock from baskets that have been inactive too long.
 - Event consumers only log what they receive.
 - The inbox keeps one row per handled event, and nothing deletes old rows yet.
 
