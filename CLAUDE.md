@@ -1,0 +1,68 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Shop is an e-commerce backend (ASP.NET Core, .NET 10, EF Core, SQL Server, RabbitMQ via Rebus) built with Domain-Driven Design. The README has the endpoint list and known limitations; `docs/adr/adr.md` has the reasons behind the design.
+
+## Commands
+
+```bash
+dotnet build Shop.sln
+dotnet test                                                     # everything; needs Docker running
+dotnet test --filter "FullyQualifiedName!~Shop.Tests.Api"       # only tests that don't need Docker
+dotnet test --filter "FullyQualifiedName~OutboxTests.FailedSave_Should_StoreNothing"   # a single test
+
+docker compose up --build            # API on :8080 (/swagger), RabbitMQ UI on :15672
+./scripts/smoke-test.sh              # end-to-end check; the compose stack must already be running
+
+dotnet ef migrations add <Name> --project Shop                  # goes to Infrastructure/DataAccess/Migrations
+dotnet ef migrations has-pending-model-changes --project Shop
+```
+
+There is no separate lint step. CI builds in Release, runs all tests, and runs the smoke test against the compose stack.
+
+`compose.yaml` does not publish the SQL Server or RabbitMQ (5672) ports, so running the API with `dotnet run` needs its own instances on `localhost:1433` and `localhost:5672`. Migrations run at startup only when `Database:MigrateOnStartup` is true, which compose and the API tests set.
+
+## Architecture
+
+One project, `Shop`, layered by folder: `Controllers` → `Application/Services` → `Domain`, with `Infrastructure` implementing the interfaces in `Domain/Contracts`. All dependency injection and Rebus setup is in `Program.cs`.
+
+### One request, one save
+
+The scoped `ShopDbContext` is the unit of work. Repository `SaveAsync` methods save *everything* tracked, not just their argument, while `Add` methods (orders, discounts) only track. Use cases rely on this to be atomic:
+
+- Adding or removing a basket item changes the basket and the product's stock, then saves once through the basket repository.
+- Checkout applies the customer's active discount, adds the order, completes the basket and creates the next 5% discount, all saved by the one `SaveAsync` in `BasketService.CompletePurchase`.
+
+An extra save in the middle of a use case would break this.
+
+`Product`, `Basket` and `Discount` have a shadow `RowVersion` for optimistic concurrency. `BasketRepository.SaveAsync` deliberately marks the basket as modified so that changes to its items are guarded too.
+
+### Domain events: outbox and inbox
+
+1. Entities raise events into `DomainEvents` (`IHasDomainEvents`).
+2. `ShopDbContext.SaveChanges` moves them into `OutboxMessages`, in the same transaction as the change.
+3. `OutboxBackgroundService` polls every second; `OutboxProcessor` publishes to RabbitMQ and deletes each sent row. Delivery is at least once.
+4. Rebus delivers to consumers in the same app (queue `shop-events`). Consumers extend `IdempotentConsumer<TEvent>`, whose inbox records `(EventId, consumer class name)` in the same transaction as the handler's database changes, so repeats are skipped.
+
+To add an event: derive from `DomainEvent`, raise it from the entity, add a consumer that extends `IdempotentConsumer<TEvent>`, and add a `bus.Subscribe<T>()` line in `Program.cs`. Consumers are registered automatically, but subscriptions are not.
+
+Pitfalls:
+
+- Events carry whole entities as JSON, so entities must survive a System.Text.Json round trip. Properties with private setters that no constructor parameter covers need `[JsonInclude]`, or consumers silently read default values. `OutboxTests.Events_Should_KeepAllData_When_StoredAndReadBack` checks this for the basket and discount events; add new events there.
+- EF Core sets an entity's ID when it is added to the context, not in the constructor. An event that copies the ID when it is raised, like `BasketCreatedEvent`, needs the constructor to set it (see `Basket`).
+- The outbox stores the event's full type name and the inbox stores the consumer's class name. Renaming or moving an event makes waiting messages unreadable, and renaming a consumer makes it treat old events as new.
+
+### Errors
+
+Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain or services. `ApiExceptionHandler` turns these, and `DbUpdateConcurrencyException` (409), into problem details. Any other exception is a 500. Controllers don't catch exceptions.
+
+## Tests
+
+The kind of test decides the database:
+
+- Service and outbox tests use EF Core's in-memory provider, which has no transactions or row versions.
+- `InboxTests` uses in-memory SQLite because it needs real transactions.
+- `Shop.Tests/Api` runs the real app through `ShopApiFactory`, with SQL Server and RabbitMQ in Testcontainers. Test concurrency and event delivery here.
+
+Assertions use AwesomeAssertions, and messaging uses Rebus. They replaced FluentAssertions and MassTransit for licensing reasons, so don't bring those back.
