@@ -21,9 +21,13 @@ dotnet ef migrations has-pending-model-changes --project Shop
 cd web && npm run dev                # UI on :3000 with the API from compose; SHOP_API sets another address
 cd web && npm test                   # UI tests, no Docker needed
 cd web && npm run build              # also checks the types
+
+cd infra && terraform init && terraform apply   # the compose stack in Terraform, same ports; destroy deletes its database
+cd infra && terraform fmt -check && terraform validate
+CONTAINER_PREFIX=shop-tf- ./scripts/smoke-test.sh   # smoke test against the Terraform stack
 ```
 
-There is no separate lint step. CI builds in Release, runs all tests, builds and tests the UI, and runs the smoke test against the compose stack.
+There is no separate lint step. CI builds in Release, runs all tests, builds and tests the UI, checks the Terraform files, and runs the smoke test against the compose stack.
 
 `compose.yaml` does not publish the SQL Server or RabbitMQ (5672) ports, so running the API with `dotnet run` needs its own instances on `localhost:1433` and `localhost:5672`. Migrations run at startup only when `Database:MigrateOnStartup` is true, which compose and the API tests set.
 
@@ -79,6 +83,14 @@ Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain
 - Changes go through `useChange`, which runs them one at a time and then reloads everything on screen.
 - The browser calls `/backend/...`, which Vite (development) and nginx (compose) forward to the API without the prefix. The prefix keeps the UI's `/checkout` page apart from the API's `/checkout`.
 - `afterDiscount` in `money.ts` must round like the stored order total.
+
+### Terraform
+
+`infra` describes the same stack as `compose.yaml`, using only the local Docker engine. Change both when a service, port or environment variable changes.
+
+- Image rebuilds are triggered by a hash of the source files (`api_files` and `web_files` in `main.tf`). Files outside those patterns don't cause a rebuild.
+- A replaced RabbitMQ container starts empty, and the API creates its exchange and queue only at startup. `replace_triggered_by` on the API covers this; without it, events stop arriving.
+- Don't set `platform` on the SQL Server container. Docker reports it differently, so every apply would replace the container. The image sets it.
 
 ## Tests
 

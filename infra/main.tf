@@ -1,0 +1,168 @@
+# The same stack as compose.yaml.
+
+locals {
+  root = abspath("${path.module}/..")
+
+  # Terraform rebuilds an image when one of these files changes.
+  api_files = [for f in fileset(local.root, "Shop/**") : f if !can(regex("^Shop/(bin|obj)/", f))]
+  web_files = [
+    for f in setunion(fileset(local.root, "web/*"), fileset(local.root, "web/{src,public}/**")) : f
+    if !startswith(f, "web/src/gql/")
+  ]
+}
+
+resource "docker_network" "shop" {
+  name = var.name
+}
+
+# "terraform destroy" deletes this volume, and the database with it.
+resource "docker_volume" "sqldata" {
+  name = "${var.name}-sqldata"
+}
+
+# Images
+
+resource "docker_image" "sqlserver" {
+  name         = "mcr.microsoft.com/mssql/server:2022-latest"
+  platform     = "linux/amd64" # no arm64 build; Docker Desktop emulates it on Apple silicon
+  keep_locally = true
+}
+
+resource "docker_image" "rabbitmq" {
+  name         = "rabbitmq:3-management"
+  keep_locally = true
+}
+
+resource "docker_image" "api" {
+  name = "${var.name}-api"
+
+  build {
+    context    = local.root
+    dockerfile = "Shop/Dockerfile"
+  }
+
+  triggers = {
+    files = sha1(join("", [for f in local.api_files : "${f}${filesha1("${local.root}/${f}")}"]))
+  }
+}
+
+resource "docker_image" "web" {
+  name = "${var.name}-web"
+
+  build {
+    context = "${local.root}/web"
+  }
+
+  triggers = {
+    files = sha1(join("", [for f in local.web_files : "${f}${filesha1("${local.root}/${f}")}"]))
+  }
+}
+
+# Containers. The network aliases are the host names that the containers use for each other.
+
+resource "docker_container" "sqlserver" {
+  name  = "${var.name}-sqlserver"
+  image = docker_image.sqlserver.image_id
+
+  env = [
+    "ACCEPT_EULA=Y",
+    "MSSQL_SA_PASSWORD=${var.sql_password}",
+  ]
+
+  networks_advanced {
+    name    = docker_network.shop.id
+    aliases = ["sqlserver"]
+  }
+
+  volumes {
+    volume_name    = docker_volume.sqldata.name
+    container_path = "/var/opt/mssql"
+  }
+
+  healthcheck {
+    test         = ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U SA -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' || exit 1"]
+    interval     = "5s"
+    timeout      = "5s"
+    retries      = 30
+    start_period = "10s"
+  }
+
+  # Terraform goes on to the API only when the database is healthy.
+  wait         = true
+  wait_timeout = 180
+}
+
+resource "docker_container" "rabbitmq" {
+  name  = "${var.name}-rabbitmq"
+  image = docker_image.rabbitmq.image_id
+
+  networks_advanced {
+    name    = docker_network.shop.id
+    aliases = ["rabbitmq"]
+  }
+
+  ports {
+    ip       = "127.0.0.1"
+    internal = 15672
+    external = var.rabbitmq_ui_port
+  }
+
+  healthcheck {
+    test         = ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+    interval     = "5s"
+    timeout      = "10s"
+    retries      = 20
+    start_period = "10s"
+  }
+
+  wait         = true
+  wait_timeout = 120
+}
+
+resource "docker_container" "api" {
+  name  = "${var.name}-api"
+  image = docker_image.api.image_id
+
+  env = [
+    "ConnectionStrings__DefaultConnection=Server=sqlserver,1433;Database=ShopDb;User Id=SA;Password=${var.sql_password};TrustServerCertificate=true",
+    "RabbitMqOptions__Host=rabbitmq",
+    "Database__MigrateOnStartup=true",
+  ]
+
+  networks_advanced {
+    name    = docker_network.shop.id
+    aliases = ["api"]
+  }
+
+  ports {
+    ip       = "127.0.0.1"
+    internal = 8080
+    external = var.api_port
+  }
+
+  # The API finds these by host name, so Terraform can't see the dependency itself.
+  depends_on = [docker_container.sqlserver, docker_container.rabbitmq]
+
+  # The API creates its queue when it starts, so a new, empty RabbitMQ needs a new API container.
+  lifecycle {
+    replace_triggered_by = [docker_container.rabbitmq.id]
+  }
+}
+
+resource "docker_container" "web" {
+  name  = "${var.name}-web"
+  image = docker_image.web.image_id
+
+  networks_advanced {
+    name    = docker_network.shop.id
+    aliases = ["web"]
+  }
+
+  ports {
+    ip       = "127.0.0.1"
+    internal = 8080
+    external = var.web_port
+  }
+
+  depends_on = [docker_container.api]
+}

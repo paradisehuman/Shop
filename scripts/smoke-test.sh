@@ -2,6 +2,7 @@
 # Buys through the running Docker stack and checks prices, stock, orders, errors, simultaneous requests and events.
 # It stops RabbitMQ for a moment to check that no event is lost.
 # Start the stack first: docker compose up --build -d
+# For the stack in infra/, set the prefix of its containers: CONTAINER_PREFIX=shop-tf- ./scripts/smoke-test.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -9,6 +10,12 @@ base="http://localhost:${SHOP_PORT:-8080}"
 web="http://localhost:${WEB_PORT:-3000}"
 tag="smoke-$(date +%s)-$$"
 unknown="11111111-1111-1111-1111-111111111111"
+
+# Prints the container of a service, for the docker commands below.
+container() {
+  if [ -n "${CONTAINER_PREFIX:-}" ]; then echo "$CONTAINER_PREFIX$1"; else docker compose ps -aq "$1"; fi
+}
+api_logs() { docker logs "$(container api)" 2>&1; }
 
 call() { curl -fsS -m 20 "$@"; }
 send() { call -X "$1" -H 'Content-Type: application/json' -d "$3" "$base$2"; }
@@ -18,7 +25,7 @@ post_status() { status -X POST -H 'Content-Type: application/json' -d "$2" "$bas
 
 # Reads SQL Server directly, to check what is stored and not what the API says about it.
 query() {
-  docker compose exec -T sqlserver bash -c \
+  docker exec "$(container sqlserver)" bash -c \
     '/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U SA -P "$MSSQL_SA_PASSWORD" -d ShopDb -h -1 -W -Q "SET NOCOUNT ON; $1"' \
     _ "$1" | tr -d '\r\n '
 }
@@ -54,7 +61,7 @@ expect_event() {
   local line="Basket $basket for customer $customer has been completed"
   for _ in $(seq "$2"); do
     # No grep -q: closing the pipe early would fail the command under pipefail.
-    if docker compose logs api | grep -F "$line" >/dev/null; then
+    if api_logs | grep -F "$line" >/dev/null; then
       echo "ok: $1"
       return
     fi
@@ -121,12 +128,12 @@ winners=$(count_parallel_successes POST /checkout "${checkouts[@]}")
 expect "successful checkouts of one basket, of 15 at once" "$winners" 1
 expect "orders from those checkouts" "$(query "SELECT COUNT(*) FROM Orders WHERE CustomerId='$racer'")" 1
 
-trap 'docker compose start rabbitmq >/dev/null 2>&1' EXIT
-docker compose stop rabbitmq >/dev/null 2>&1
+trap 'docker start "$(container rabbitmq)" >/dev/null 2>&1' EXIT
+docker stop "$(container rabbitmq)" >/dev/null
 buy; expect "purchase total while RabbitMQ is down" "$total" 95
 # Copy the waiting events, so each one is really delivered twice.
 query "INSERT INTO OutboxMessages (Type, Payload, OccurredOn) SELECT Type, Payload, OccurredOn FROM OutboxMessages"
-docker compose start rabbitmq >/dev/null 2>&1
+docker start "$(container rabbitmq)" >/dev/null
 expect_event "event was consumed after RabbitMQ came back" 90
 
 for _ in $(seq 30); do
@@ -134,5 +141,5 @@ for _ in $(seq 30); do
   sleep 1
 done
 sleep 3 # let the consumers finish
-handled=$(docker compose logs api | grep -cF "Basket $basket for customer $customer has been completed")
+handled=$(api_logs | grep -cF "Basket $basket for customer $customer has been completed")
 expect "times the event was handled after arriving twice" "$handled" 1

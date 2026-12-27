@@ -37,6 +37,24 @@ To see a complete purchase, leave the stack running and use a second terminal:
 
 It creates a product and a customer, buys twice, and checks that the second purchase is 5% cheaper. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back.
 
+### With Terraform
+
+`infra` describes the same stack for [Terraform](https://developer.hashicorp.com/terraform/install). It uses the Docker provider, so everything runs on your machine and needs no cloud account. Docker Compose is the simpler way to run the project; this version is here to practise infrastructure as code.
+
+Stop the Compose stack first, because both use the same ports. Then:
+
+```bash
+cd infra
+terraform init
+terraform apply
+```
+
+`terraform apply` shows what it will create and asks before doing it. After a code change, run it again to rebuild and replace only what changed. It has its own database, separate from the Compose one. `terraform destroy` removes everything it created, including that database.
+
+To use other ports, pass them as variables, for example `terraform apply -var web_port=3001`. The others are in [`variables.tf`](infra/variables.tf). Terraform keeps its state, including the database password, in plain text in `infra/terraform.tfstate`, which Git ignores.
+
+To run the smoke test against this stack, use `CONTAINER_PREFIX=shop-tf- ./scripts/smoke-test.sh` from the main folder.
+
 ## Architecture
 
 ```mermaid
@@ -74,6 +92,7 @@ flowchart LR
 | `Shop/Infrastructure` | EF Core, migrations, repositories, the outbox, the inbox and RabbitMQ publishing |
 | `Shop.Tests` | Unit, integration and API tests |
 | `web` | The React UI |
+| `infra` | The same stack as Docker Compose, in Terraform |
 
 The reasons behind the design are in the [architecture decision record](docs/adr/adr.md).
 
@@ -173,7 +192,7 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 
 ## Tech stack
 
-.NET 10, ASP.NET Core, Hot Chocolate (GraphQL), EF Core 10, SQL Server 2022, RabbitMQ, Rebus, xUnit, Moq, AwesomeAssertions, Testcontainers, React, TypeScript, Vite, TanStack Query, Vitest, Docker Compose and GitHub Actions.
+.NET 10, ASP.NET Core, Hot Chocolate (GraphQL), EF Core 10, SQL Server 2022, RabbitMQ, Rebus, xUnit, Moq, AwesomeAssertions, Testcontainers, React, TypeScript, Vite, TanStack Query, Vitest, Docker Compose, Terraform and GitHub Actions.
 
 ## License
 
