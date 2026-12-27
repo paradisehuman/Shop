@@ -23,6 +23,7 @@ This starts the API, SQL Server and RabbitMQ, and creates the database. When the
 | What | Where |
 | --- | --- |
 | Swagger UI | http://localhost:8080/swagger |
+| GraphQL editor | http://localhost:8080/graphql |
 | RabbitMQ management | http://localhost:15672 (`guest` / `guest`) |
 
 If a port is taken, set `SHOP_PORT` or `RABBITMQ_UI_PORT`. The passwords are defaults for local development only. `docker compose down` stops everything, and adding `-v` also deletes the database.
@@ -39,9 +40,11 @@ It creates a product and a customer, buys twice, and checks that the second purc
 
 ```mermaid
 flowchart LR
-    Client([Client]) -->|HTTP| Controllers
+    Client([Client]) -->|"REST: changes and simple reads"| Controllers
+    Client -->|"GraphQL: reads"| GraphQL
 
     subgraph API["Shop API (ASP.NET Core, .NET 10)"]
+        GraphQL["GraphQL queries"] --> Services
         Controllers --> Services["Application services<br/>Basket, Checkout, Product,<br/>Customer, Discount"]
         Services --> Domain["Domain<br/>Aggregates, value objects,<br/>domain events"]
         Services --> Repositories["Repositories<br/>EF Core"]
@@ -51,6 +54,7 @@ flowchart LR
         Consumers --> Inbox
     end
 
+    GraphQL -->|product queries| SQL
     Repositories -->|"changes and events,<br/>one transaction"| SQL[(SQL Server)]
     SQL -->|waiting events| Outbox
     Outbox -->|publish| MQ[[RabbitMQ]]
@@ -59,7 +63,8 @@ flowchart LR
 
 | Folder | Contents |
 | --- | --- |
-| `Shop/Controllers` | HTTP endpoints |
+| `Shop/Controllers` | REST endpoints |
+| `Shop/GraphQL` | GraphQL queries and the types they return |
 | `Shop/Application` | Services that coordinate each use case |
 | `Shop/Domain` | Entities, value objects, events and repository interfaces |
 | `Shop/Infrastructure` | EF Core, migrations, repositories, the outbox, the inbox and RabbitMQ publishing |
@@ -86,6 +91,35 @@ The reasons behind the design are in the [architecture decision record](docs/adr
 
 Unknown IDs return `404`. Invalid values and broken rules, such as buying more than is in stock, return `400`. If two requests change the same product or basket at once, one succeeds and the other gets `409` and can try again. All of these use the standard [problem details](https://www.rfc-editor.org/rfc/rfc9457) format.
 
+### GraphQL
+
+`/graphql` is for reading only: products, baskets and orders. All changes go through the REST endpoints above.
+
+| Query | Returns |
+| --- | --- |
+| `products(first, after)` | Products by title, up to 50 per page |
+| `product(id)` | One product with its price and stock |
+| `basket(id)` | A basket with its items, discount and total |
+| `order(id)` | One order |
+| `orders(customerId)` | A customer's orders |
+
+For example, one request can load a page of products and a basket:
+
+```graphql
+query ($basketId: UUID!) {
+  products(first: 10) {
+    nodes { id title price stock }
+    pageInfo { hasNextPage endCursor }
+  }
+  basket(id: $basketId) {
+    totalPrice
+    items { quantity product { title } }
+  }
+}
+```
+
+An unknown ID gives that field an error with the code `NOT_FOUND`, and the other fields still return their data. The schema can be downloaded from `/graphql?sdl`.
+
 ## Tests
 
 With the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) installed and Docker running:
@@ -96,7 +130,7 @@ dotnet test
 
 - **Unit tests** cover the domain rules for prices, stock, baskets and discounts.
 - **Integration tests** run the services and repositories together on EF Core's in-memory database, including the discount on a second purchase.
-- **API tests** start the real app and call its endpoints, with SQL Server and RabbitMQ in temporary containers ([Testcontainers](https://dotnet.testcontainers.org/)). They cover purchases, error responses, simultaneous requests and events.
+- **API tests** start the real app and call its endpoints, with SQL Server and RabbitMQ in temporary containers ([Testcontainers](https://dotnet.testcontainers.org/)). They cover purchases, GraphQL queries, error responses, simultaneous requests and events.
 - **The smoke test** (`scripts/smoke-test.sh`) is run separately, against the Docker Compose stack.
 
 To run only the tests that don't need Docker, use `dotnet test --filter "FullyQualifiedName!~Shop.Tests.Api"`.
@@ -111,8 +145,10 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 
 ## Tech stack
 
-.NET 10, ASP.NET Core, EF Core 10, SQL Server 2022, RabbitMQ, Rebus, xUnit, Moq, AwesomeAssertions, Testcontainers, Docker Compose and GitHub Actions.
+.NET 10, ASP.NET Core, Hot Chocolate (GraphQL), EF Core 10, SQL Server 2022, RabbitMQ, Rebus, xUnit, Moq, AwesomeAssertions, Testcontainers, Docker Compose and GitHub Actions.
 
 ## License
 
 [MIT](LICENSE)
+
+The GraphQL editor, Nitro, comes with Hot Chocolate and is under the [ChilliCream License](https://chillicream.com/licensing/chillicream-license). It is free to use but not open source.

@@ -1,3 +1,4 @@
+using ChilliCream.Nitro.App;
 using Microsoft.EntityFrameworkCore;
 using Rebus.Config;
 using Rebus.Serialization.Json;
@@ -9,6 +10,7 @@ using Shop.Domain.Events.Customer;
 using Shop.Domain.Events.Discount;
 using Shop.Domain.Events.Product;
 using Shop.Domain.Events.Stock;
+using Shop.GraphQL;
 using Shop.Infrastructure;
 using Shop.Infrastructure.Contracts;
 using Shop.Infrastructure.DataAccess;
@@ -27,6 +29,12 @@ builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+
+builder.Services.AddGraphQLServer()
+    .AddQueryType<Query>()
+    .ModifyPagingOptions(options => options.MaxPageSize = 50)
+    .AddApplicationService<ILogger<GraphQLErrorFilter>>() // GraphQL has its own service container
+    .AddErrorFilter<GraphQLErrorFilter>();
 
 builder.Services.AddDbContext<ShopDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
@@ -88,5 +96,11 @@ app.UseHttpsRedirection();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapGraphQL().WithOptions(options =>
+{
+    // Serve the query editor from the app itself instead of ChilliCream's CDN.
+    options.Tool.ServeMode = ServeMode.Embedded;
+    options.Tool.DisableTelemetry = true;
+});
 
 app.Run();

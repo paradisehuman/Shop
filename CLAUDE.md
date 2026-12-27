@@ -25,7 +25,7 @@ There is no separate lint step. CI builds in Release, runs all tests, and runs t
 
 ## Architecture
 
-One project, `Shop`, layered by folder: `Controllers` → `Application/Services` → `Domain`, with `Infrastructure` implementing the interfaces in `Domain/Contracts`. All dependency injection and Rebus setup is in `Program.cs`.
+One project, `Shop`, layered by folder: `Controllers` → `Application/Services` → `Domain`, with `Infrastructure` implementing the interfaces in `Domain/Contracts`. `GraphQL` sits beside `Controllers` and is read-only. All dependency injection and Rebus setup is in `Program.cs`.
 
 ### One request, one save
 
@@ -56,6 +56,16 @@ Pitfalls:
 ### Errors
 
 Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain or services. `ApiExceptionHandler` turns these, and `DbUpdateConcurrencyException` (409), into problem details. Any other exception is a 500. Controllers don't catch exceptions.
+
+### GraphQL
+
+`/graphql` (Hot Chocolate) only has queries. Don't add mutations: see "One request, one save" and the ADR.
+
+- Return the records in `GraphQL/Views.cs`, never entities.
+- Fields resolve in parallel, each with its own `ShopDbContext`. Take services as method parameters, not in the constructor of `Query`.
+- Root fields are nullable, so one unknown ID doesn't null the whole response.
+- Exceptions go through `GraphQLErrorFilter`, not `ApiExceptionHandler`.
+- Hot Chocolate has its own service container. What its own parts need, such as the error filter's logger, must be passed on with `AddApplicationService<T>()`.
 
 ## Tests
 
