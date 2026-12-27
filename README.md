@@ -3,7 +3,7 @@
 [![CI](https://github.com/paradisehuman/Shop/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/paradisehuman/Shop/actions/workflows/ci.yml)
 ![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
 
-Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design. It covers the path from product to purchase:
+Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design, with a small React UI on top. It covers the path from product to purchase:
 
 - **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock. Two customers can't both get the last item.
 - **Baskets** belong to a customer and are locked once purchased.
@@ -18,15 +18,16 @@ You only need [Docker](https://docs.docker.com/get-docker/):
 docker compose up --build
 ```
 
-This starts the API, SQL Server and RabbitMQ, and creates the database. When the API is up, open:
+This starts the UI, the API, SQL Server and RabbitMQ, and creates the database. When the API is up, open:
 
 | What | Where |
 | --- | --- |
+| Shop UI | http://localhost:3000 |
 | Swagger UI | http://localhost:8080/swagger |
 | GraphQL editor | http://localhost:8080/graphql |
 | RabbitMQ management | http://localhost:15672 (`guest` / `guest`) |
 
-If a port is taken, set `SHOP_PORT` or `RABBITMQ_UI_PORT`. The passwords are defaults for local development only. `docker compose down` stops everything, and adding `-v` also deletes the database.
+The shop is empty at first, and the UI offers to add sample products. If a port is taken, set `WEB_PORT`, `SHOP_PORT` or `RABBITMQ_UI_PORT`. The passwords are defaults for local development only. `docker compose down` stops everything, and adding `-v` also deletes the database.
 
 To see a complete purchase, leave the stack running and use a second terminal:
 
@@ -40,7 +41,10 @@ It creates a product and a customer, buys twice, and checks that the second purc
 
 ```mermaid
 flowchart LR
-    Client([Client]) -->|"REST: changes and simple reads"| Controllers
+    Browser([Browser]) --> Web["React UI<br/>served by nginx"]
+    Web -->|"REST: changes"| Controllers
+    Web -->|"GraphQL: reads"| GraphQL
+    Client([Other clients]) -->|"REST: changes and simple reads"| Controllers
     Client -->|"GraphQL: reads"| GraphQL
 
     subgraph API["Shop API (ASP.NET Core, .NET 10)"]
@@ -69,6 +73,7 @@ flowchart LR
 | `Shop/Domain` | Entities, value objects, events and repository interfaces |
 | `Shop/Infrastructure` | EF Core, migrations, repositories, the outbox, the inbox and RabbitMQ publishing |
 | `Shop.Tests` | Unit, integration and API tests |
+| `web` | The React UI |
 
 The reasons behind the design are in the [architecture decision record](docs/adr/adr.md).
 
@@ -102,6 +107,7 @@ Unknown IDs return `404`. Invalid values and broken rules, such as buying more t
 | `basket(id)` | A basket with its items, discount and total |
 | `order(id)` | One order |
 | `orders(customerId)` | A customer's orders |
+| `activeDiscount(customerId)` | The discount the customer's next checkout will use, if any |
 
 For example, one request can load a page of products and a basket:
 
@@ -120,6 +126,25 @@ query ($basketId: UUID!) {
 
 An unknown ID gives that field an error with the code `NOT_FOUND`, and the other fields still return their data. The schema can be downloaded from `/graphql?sdl`.
 
+## UI
+
+The UI in `web` has four screens: products, basket, checkout and orders. It is built with React, TypeScript, Vite and TanStack Query. It reads through GraphQL and makes changes through REST.
+
+To work on it, install [Node.js 26](https://nodejs.org), keep the Docker Compose stack running for the API, and stop its `web` container to free port 3000:
+
+```bash
+docker compose stop web
+cd web
+npm install
+npm run dev
+```
+
+The TypeScript types are generated from `web/schema.graphql`, so a query that doesn't fit the schema fails the build. An API test fails if that file no longer matches the API. After changing the GraphQL schema, rebuild the stack and update the file:
+
+```bash
+curl -f "http://localhost:8080/graphql?sdl" -o web/schema.graphql
+```
+
 ## Tests
 
 With the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) installed and Docker running:
@@ -131,6 +156,7 @@ dotnet test
 - **Unit tests** cover the domain rules for prices, stock, baskets and discounts.
 - **Integration tests** run the services and repositories together on EF Core's in-memory database, including the discount on a second purchase.
 - **API tests** start the real app and call its endpoints, with SQL Server and RabbitMQ in temporary containers ([Testcontainers](https://dotnet.testcontainers.org/)). They cover purchases, GraphQL queries, error responses, simultaneous requests and events.
+- **UI tests** (`npm test` in `web`) go through the screens with a stand-in for the API.
 - **The smoke test** (`scripts/smoke-test.sh`) is run separately, against the Docker Compose stack.
 
 To run only the tests that don't need Docker, use `dotnet test --filter "FullyQualifiedName!~Shop.Tests.Api"`.
@@ -140,12 +166,14 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 ## Current limitations
 
 - Stock in a basket stays reserved until the item is removed or bought, so an abandoned basket holds it forever. Reservations that expire would fix this: a background job would return the stock from baskets that have been inactive too long.
+- There is no login. The UI creates a demo customer and remembers its ID in the browser.
+- Orders have no date, so the UI can't sort them by time.
 - Event consumers only log what they receive.
 - The inbox keeps one row per handled event, and nothing deletes old rows yet.
 
 ## Tech stack
 
-.NET 10, ASP.NET Core, Hot Chocolate (GraphQL), EF Core 10, SQL Server 2022, RabbitMQ, Rebus, xUnit, Moq, AwesomeAssertions, Testcontainers, Docker Compose and GitHub Actions.
+.NET 10, ASP.NET Core, Hot Chocolate (GraphQL), EF Core 10, SQL Server 2022, RabbitMQ, Rebus, xUnit, Moq, AwesomeAssertions, Testcontainers, React, TypeScript, Vite, TanStack Query, Vitest, Docker Compose and GitHub Actions.
 
 ## License
 

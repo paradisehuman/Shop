@@ -17,7 +17,10 @@ public record ProductView(Guid Id, string Title, string Description, string Pict
 }
 
 [GraphQLName("Discount")]
-public record DiscountView(string Title, [property: GraphQLDescription("A fraction: 0.05 is 5% off.")] decimal Value);
+public record DiscountView(string Title, [property: GraphQLDescription("A fraction: 0.05 is 5% off.")] decimal Value)
+{
+    internal static DiscountView From(Discount discount) => new(discount.Title, discount.Value);
+}
 
 [GraphQLName("BasketItem")]
 public record BasketItemView(ProductView Product, decimal UnitPrice, int Quantity);
@@ -33,7 +36,7 @@ public record BasketView(
 {
     internal static BasketView From(Basket basket) => new(basket.Id, basket.CustomerId, basket.Status,
         basket.Items.Select(i => new BasketItemView(ProductView.From(i.Product), i.Price.Value, i.Quantity)).ToList(),
-        basket.Discount is null ? null : new DiscountView(basket.Discount.Title, basket.Discount.Value),
+        basket.Discount is null ? null : DiscountView.From(basket.Discount),
         basket.TotalPrice.Value);
 }
 

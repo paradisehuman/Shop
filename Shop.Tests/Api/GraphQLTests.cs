@@ -158,10 +158,37 @@ public class GraphQLTests(ShopApiFactory factory) : ApiTestBase(factory)
             p{{i}}: product(id: "{{product}}") { id }
             b{{i}}: basket(id: "{{basket}}") { id }
             o{{i}}: orders(customerId: "{{customer}}") { id }
+            d{{i}}: activeDiscount(customerId: "{{customer}}") { value }
             """);
         var data = await QueryAsync($"{{ {string.Join('\n', fields)} }}");
 
-        data.EnumerateObject().Should().HaveCount(30);
+        data.EnumerateObject().Should().HaveCount(40);
+    }
+
+    [Fact]
+    public async Task ActiveDiscount_Should_ShowWhatTheNextPurchaseGets()
+    {
+        var product = await CreateProductAsync(price: 100m, stock: 10);
+        var customer = await CreateCustomerAsync();
+        var query = $$"""{ activeDiscount(customerId: "{{customer}}") { title value } }""";
+
+        (await QueryAsync(query)).GetProperty("activeDiscount").ValueKind.Should().Be(JsonValueKind.Null);
+        await BuyAsync(customer, product, quantity: 1);
+
+        var discount = (await QueryAsync(query)).GetProperty("activeDiscount");
+        discount.GetProperty("title").GetString().Should().Be("5% off next purchase");
+        discount.GetProperty("value").GetDecimal().Should().Be(0.05m);
+    }
+
+    [Fact]
+    public async Task Schema_Should_MatchTheCopyInTheWebProject()
+    {
+        // The UI's types are generated from this copy. The README says how to update it.
+        var copy = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "schema.graphql"));
+
+        var schema = await Client.GetStringAsync("/graphql?sdl");
+
+        schema.ReplaceLineEndings().Trim().Should().Be(copy.ReplaceLineEndings().Trim());
     }
 
     [Fact]
