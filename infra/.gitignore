@@ -1,0 +1,6 @@
+.terraform/
+# State and variable files can contain passwords in plain text.
+*.tfstate
+*.tfstate.*
+*.tfvars
+crash*.log

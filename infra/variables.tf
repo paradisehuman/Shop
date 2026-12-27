@@ -1,0 +1,35 @@
+variable "name" {
+  description = "Prefix for the names of the containers, images, network and volume."
+  type        = string
+  default     = "shop-tf"
+}
+
+variable "web_port" {
+  description = "Port of the UI on this machine."
+  type        = number
+  default     = 3000
+}
+
+variable "api_port" {
+  description = "Port of the API on this machine."
+  type        = number
+  default     = 8080
+}
+
+variable "rabbitmq_ui_port" {
+  description = "Port of the RabbitMQ management UI on this machine."
+  type        = number
+  default     = 15672
+}
+
+variable "sql_password" {
+  description = "SQL Server password, for local development only. SQL Server reads it when the database volume is first created."
+  type        = string
+  sensitive   = true
+  default     = "MyPass@word"
+
+  validation {
+    condition     = length(var.sql_password) >= 8 && !strcontains(var.sql_password, ";")
+    error_message = "SQL Server needs at least 8 characters, and a semicolon would break the connection string."
+  }
+}
