@@ -21,10 +21,12 @@ public class ApiTests(ShopApiFactory factory) : ApiTestBase(factory)
         (await Client.GetFromJsonAsync<decimal>($"/api/Basket/get-basket-total-price?basketId={first}"))
             .Should().Be(100m);
         var orders = await Client.GetFromJsonAsync<List<OrderResponse>>($"/api/Order?customerId={customer}");
-        orders!.Select(o => o.TotalPrice).Should().BeEquivalentTo([100m, 190m]);
+        orders!.Select(o => o.TotalPrice).Should().Equal(190m, 100m);
 
         var order = orders!.Single(o => o.TotalPrice == 190m);
         order.Items.Should().ContainSingle().Which.Should().Be(new OrderItemResponse(product, "Product", 100m, 2));
+        order.CreatedAt.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1));
+        order.CreatedAt.Offset.Should().Be(TimeSpan.Zero);
         (await Client.GetFromJsonAsync<OrderResponse>($"/api/Order/{order.Id}")).Should().BeEquivalentTo(order);
         (await StockAsync(product)).Should().Be(7);
         (await Client.GetFromJsonAsync<decimal>("/api/Basket/get-all-discounted-prices"))

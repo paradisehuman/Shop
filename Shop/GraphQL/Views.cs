@@ -44,8 +44,13 @@ public record BasketView(
 public record OrderItemView(Guid ProductId, string ProductTitle, decimal UnitPrice, int Quantity);
 
 [GraphQLName("Order")]
-public record OrderView(Guid Id, Guid CustomerId, decimal TotalPrice, IReadOnlyList<OrderItemView> Items)
+public record OrderView(
+    Guid Id,
+    Guid CustomerId,
+    DateTimeOffset CreatedAt,
+    decimal TotalPrice,
+    IReadOnlyList<OrderItemView> Items)
 {
-    internal static OrderView From(Order order) => new(order.Id, order.CustomerId, order.TotalPrice.Value,
+    internal static OrderView From(Order order) => new(order.Id, order.CustomerId, order.CreatedAt, order.TotalPrice.Value,
         order.Items.Select(i => new OrderItemView(i.ProductId, i.ProductTitle, i.UnitPrice.Value, i.Quantity)).ToList());
 }

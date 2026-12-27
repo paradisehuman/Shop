@@ -19,6 +19,11 @@ public class OrderRepository(ShopDbContext dbContext) : IOrderRepository
 
     public Task<List<Order>> GetByCustomerIdAsync(Guid customerId)
     {
-        return dbContext.Orders.AsNoTracking().Include(o => o.Items).Where(o => o.CustomerId == customerId).ToListAsync();
+        return dbContext.Orders.AsNoTracking()
+            .Include(o => o.Items)
+            .Where(o => o.CustomerId == customerId)
+            .OrderByDescending(o => o.CreatedAt)
+            .ThenBy(o => o.Id)
+            .ToListAsync();
     }
 }

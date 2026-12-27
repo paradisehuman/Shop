@@ -12,7 +12,7 @@ const config: CodegenConfig = {
         documentMode: 'string',
         enumsAsTypes: true,
         useTypeImports: true,
-        scalars: { UUID: 'string', Decimal: 'number' },
+        scalars: { UUID: 'string', Decimal: 'number', DateTime: 'string' },
       },
     },
   },

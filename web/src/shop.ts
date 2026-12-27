@@ -54,6 +54,7 @@ const OrdersQuery = graphql(`
   query Orders($customerId: UUID!) {
     orders(customerId: $customerId) {
       id
+      createdAt
       totalPrice
       items {
         productId

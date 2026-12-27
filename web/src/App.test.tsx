@@ -11,7 +11,7 @@ class FakeApi {
   products = [{ ...lamp }]
   customers: string[] = []
   baskets: Record<string, { customerId: string; quantity: number; status: string }> = {}
-  orders: { customerId: string; quantity: number; totalPrice: number }[] = []
+  orders: { id: string; customerId: string; createdAt: string; quantity: number; totalPrice: number }[] = []
   /** Answers the next change with this error. */
   failNext: { status: number; detail: string } | null = null
   down = false
@@ -51,7 +51,8 @@ class FakeApi {
       return { data: { activeDiscount: mine.length ? { title: '5% off next purchase', value: 0.05 } : null } }
     }
     if (!this.customers.includes(variables.customerId)) return notFound('orders')
-    return { data: { orders: mine.map((order, id) => ({ ...order, id: `order-${id}`, items: items(order.quantity) })) } }
+    // The newest first, like the API.
+    return { data: { orders: mine.reverse().map((order) => ({ ...order, items: items(order.quantity) })) } }
   }
 
   private change(request: string, body: Record<string, string>, params: URLSearchParams) {
@@ -81,7 +82,13 @@ class FakeApi {
         const basket = this.baskets[body.basketId]
         const discount = this.orders.some((order) => order.customerId === basket.customerId) ? 0.95 : 1
         basket.status = 'COMPLETED'
-        this.orders.push({ ...basket, totalPrice: basket.quantity * 100 * discount })
+        const n = this.orders.length
+        this.orders.push({
+          ...basket,
+          id: `order-${n}`,
+          createdAt: `2026-12-${20 + n}T12:00:00Z`,
+          totalPrice: basket.quantity * 100 * discount,
+        })
         return Response.json('Purchase completed.')
       }
       case 'POST /backend/api/Product':
@@ -130,7 +137,9 @@ test('the second purchase shows its discount before and after paying', async () 
   expect(screen.getByText('You pay').nextSibling).toHaveTextContent('$95.00')
   await user.click(screen.getByRole('button', { name: 'Complete purchase' }))
 
-  await waitFor(() => expect(screen.getAllByText('Total').map((total) => total.nextSibling?.textContent)).toEqual(['$100.00', '$95.00']))
+  await waitFor(() => expect(screen.getAllByText('Total').map((total) => total.nextSibling?.textContent)).toEqual(['$95.00', '$100.00']))
+  const dates = screen.getAllByText(/^Dec 2\d, 2026/)
+  expect(dates.map((date) => date.getAttribute('datetime'))).toEqual(['2026-12-21T12:00:00Z', '2026-12-20T12:00:00Z'])
   expect(getId('basketId')).toBeNull()
 })
 

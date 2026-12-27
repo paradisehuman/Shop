@@ -125,7 +125,7 @@ Unknown IDs return `404`. Invalid values and broken rules, such as buying more t
 | `product(id)` | One product with its price and stock |
 | `basket(id)` | A basket with its items, discount and total |
 | `order(id)` | One order |
-| `orders(customerId)` | A customer's orders |
+| `orders(customerId)` | A customer's orders, newest first |
 | `activeDiscount(customerId)` | The discount the customer's next checkout will use, if any |
 
 For example, one request can load a page of products and a basket:
@@ -186,7 +186,6 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 
 - Stock in a basket stays reserved until the item is removed or bought, so an abandoned basket holds it forever. Reservations that expire would fix this: a background job would return the stock from baskets that have been inactive too long.
 - There is no login. The UI creates a demo customer and remembers its ID in the browser.
-- Orders have no date, so the UI can't sort them by time.
 - Event consumers only log what they receive.
 - The inbox keeps one row per handled event, and nothing deletes old rows yet.
 

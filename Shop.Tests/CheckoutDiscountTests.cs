@@ -55,17 +55,32 @@ public class CheckoutDiscountTests
     {
         var (product, customer) = await SeedAsync();
 
+        var before = DateTimeOffset.UtcNow;
         await BuyAsync(product, customer, 2);
+        var after = DateTimeOffset.UtcNow;
 
         _db.ChangeTracker.Clear();
         var order = (await _orders.GetCustomerOrdersAsync(customer.Id)).Should().ContainSingle().Subject;
         (await _orders.GetOrderAsync(order.Id)).Items.Should().HaveCount(1);
         order.CustomerId.Should().Be(customer.Id);
         order.TotalPrice.Value.Should().Be(200m);
+        order.CreatedAt.Should().BeOnOrAfter(before).And.BeOnOrBefore(after);
+        order.CreatedAt.Offset.Should().Be(TimeSpan.Zero);
         var item = order.Items.Should().ContainSingle().Subject;
         item.ProductId.Should().Be(product.Id);
         item.UnitPrice.Value.Should().Be(100m);
         item.Quantity.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task CustomerOrders_Should_ShowTheNewestFirst()
+    {
+        var (product, customer) = await SeedAsync();
+
+        for (var quantity = 1; quantity <= 3; quantity++) await BuyAsync(product, customer, quantity);
+
+        var orders = await _orders.GetCustomerOrdersAsync(customer.Id);
+        orders.Select(o => o.Items.Single().Quantity).Should().Equal(3, 2, 1);
     }
 
     [Fact]

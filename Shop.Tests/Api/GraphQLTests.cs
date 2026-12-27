@@ -97,15 +97,18 @@ public class GraphQLTests(ShopApiFactory factory) : ApiTestBase(factory)
         await BuyAsync(customer, product, quantity: 1);
         await BuyAsync(customer, product, quantity: 2);
 
-        const string fields = "id customerId totalPrice items { productId productTitle unitPrice quantity }";
+        const string fields = "id customerId createdAt totalPrice items { productId productTitle unitPrice quantity }";
         var data = await QueryAsync($$"""{ orders(customerId: "{{customer}}") { {{fields}} } }""");
 
         var orders = data.GetProperty("orders").EnumerateArray().ToList();
-        orders.Select(o => o.GetProperty("totalPrice").GetDecimal()).Should().BeEquivalentTo([100m, 190m]);
+        orders.Select(o => o.GetProperty("totalPrice").GetDecimal()).Should().Equal(190m, 100m);
         var order = orders.Single(o => o.GetProperty("totalPrice").GetDecimal() == 190m);
         var item = order.GetProperty("items").EnumerateArray().Should().ContainSingle().Subject;
         item.GetProperty("productId").GetGuid().Should().Be(product);
         item.GetProperty("quantity").GetInt32().Should().Be(2);
+
+        // Without the offset, browsers would read the date as local time.
+        order.GetProperty("createdAt").GetString().Should().MatchRegex(@"(Z|\+00:00)$");
 
         var id = order.GetProperty("id").GetGuid();
         var single = await QueryAsync($$"""{ order(id: "{{id}}") { {{fields}} } }""");
