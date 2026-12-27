@@ -23,7 +23,12 @@ public record DiscountView(string Title, [property: GraphQLDescription("A fracti
 }
 
 [GraphQLName("BasketItem")]
-public record BasketItemView(ProductView Product, decimal UnitPrice, int Quantity);
+public record BasketItemView(
+    ProductView Product,
+    decimal UnitPrice,
+    int Quantity,
+    [property: GraphQLDescription("False if the basket was inactive for too long. Checkout reserves the item again if there is enough stock.")]
+    bool IsReserved);
 
 [GraphQLName("Basket")]
 public record BasketView(
@@ -35,7 +40,7 @@ public record BasketView(
     [property: GraphQLDescription("The price after the discount.")] decimal TotalPrice)
 {
     internal static BasketView From(Basket basket) => new(basket.Id, basket.CustomerId, basket.Status,
-        basket.Items.Select(i => new BasketItemView(ProductView.From(i.Product), i.Price.Value, i.Quantity)).ToList(),
+        basket.Items.Select(i => new BasketItemView(ProductView.From(i.Product), i.Price.Value, i.Quantity, i.IsReserved)).ToList(),
         basket.Discount is null ? null : DiscountView.From(basket.Discount),
         basket.TotalPrice.Value);
 }

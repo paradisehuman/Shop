@@ -2,6 +2,7 @@ using Shop.Domain.Exceptions;
 using Shop.Application.Contracts;
 using Shop.Domain.Contracts;
 using Shop.Domain.Entities;
+using Shop.Domain.Enums;
 
 namespace Shop.Application.Services;
 
@@ -30,14 +31,19 @@ public class BasketService(
         var product = productService.GetById(productId);
         if (product == null) throw new NotFoundException("Product not found.");
         
-        if (!product.Stock.IsInStock(quantity))
+        // Adding to a released item reserves all of it again, not only the new part.
+        var released = basket.Items.FirstOrDefault(i => i.Product.Id == productId && !i.IsReserved)?.Quantity ?? 0;
+        if (!product.Stock.IsInStock(quantity + released))
         {
-            throw new BusinessRuleException($"Insufficient stock for product {product.Title}");
+            throw new BusinessRuleException(released == 0
+                ? $"Insufficient stock for product {product.Title}"
+                : $"Insufficient stock for product {product.Title}: {product.Stock.Quantity} left, and the basket already has {released}.");
         }
         
         // The basket goes first: if it refuses the item, the stock must stay untouched.
-        basket.AddItem(product, quantity);
-        product.Stock.ReduceStock(quantity);
+        var item = basket.AddItem(product, quantity);
+        if (item.IsReserved) product.Stock.ReduceStock(quantity);
+        else item.Reserve();
 
         // Saves the basket and the stock together.
         await basketRepository.SaveAsync(basket);
@@ -52,9 +58,17 @@ public class BasketService(
         if (item == null) throw new NotFoundException("Item not found in the basket.");
 
         basket.RemoveItem(productId);
-        item.Product.Stock.IncreaseStock(item.Quantity);
+        item.Release();
 
         await basketRepository.SaveAsync(basket);
+    }
+
+    public void ReserveItems(Guid basketId)
+    {
+        var basket = basketRepository.GetById(basketId);
+        if (basket == null) throw new NotFoundException("Basket not found.");
+
+        basket.ReserveItems();
     }
 
     public void ApplyDiscountToBasket(Guid basketId, Guid customerId)
@@ -85,6 +99,17 @@ public class BasketService(
         basket.CompletePurchase();
         discountService.ApplyDiscountForNextPurchase(customerId);
 
+        await basketRepository.SaveAsync(basket);
+    }
+
+    public async Task ReleaseInactiveBasketAsync(Guid basketId, DateTimeOffset inactiveSince)
+    {
+        var basket = basketRepository.GetById(basketId);
+        if (basket is not { Status: BasketStatus.Active } || basket.LastChangedAt >= inactiveSince) return;
+
+        basket.ReleaseItems();
+
+        // Saves the basket and the stock together.
         await basketRepository.SaveAsync(basket);
     }
 

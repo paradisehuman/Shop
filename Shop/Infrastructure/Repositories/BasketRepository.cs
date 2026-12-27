@@ -28,6 +28,15 @@ public class BasketRepository : IBasketRepository
             .ToList();
     }
 
+    public Task<List<Guid>> GetInactiveIdsAsync(DateTimeOffset inactiveSince)
+    {
+        return _dbContext.Baskets
+            .Where(b => b.Status == BasketStatus.Active && b.LastChangedAt < inactiveSince && b.Items.Any(i => i.IsReserved))
+            .OrderBy(b => b.LastChangedAt)
+            .Select(b => b.Id)
+            .ToListAsync();
+    }
+
     public async Task SaveAsync(Basket basket)
     {
         if (_dbContext.Entry(basket).State == EntityState.Detached)

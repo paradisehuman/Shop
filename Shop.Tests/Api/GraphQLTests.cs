@@ -67,7 +67,7 @@ public class GraphQLTests(ShopApiFactory factory) : ApiTestBase(factory)
         var discounted = await BuyAsync(customer, product, quantity: 2);
         var active = await CreateBasketAsync(customer);
 
-        const string fields = "status totalPrice discount { title value } items { quantity unitPrice product { id title } }";
+        const string fields = "status totalPrice discount { title value } items { quantity unitPrice isReserved product { id title } }";
         var data = await QueryAsync($$"""
             {
               discounted: basket(id: "{{discounted}}") { {{fields}} }
@@ -82,6 +82,7 @@ public class GraphQLTests(ShopApiFactory factory) : ApiTestBase(factory)
         var item = basket.GetProperty("items").EnumerateArray().Should().ContainSingle().Subject;
         item.GetProperty("quantity").GetInt32().Should().Be(2);
         item.GetProperty("unitPrice").GetDecimal().Should().Be(100m);
+        item.GetProperty("isReserved").GetBoolean().Should().BeTrue();
         item.GetProperty("product").GetProperty("id").GetGuid().Should().Be(product);
 
         data.GetProperty("active").GetProperty("status").GetString().Should().Be("ACTIVE");

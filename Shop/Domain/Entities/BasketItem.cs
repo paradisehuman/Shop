@@ -12,6 +12,9 @@ public class BasketItem
     public int Quantity { get; private set; }
     public Price Price { get; private set; }
 
+    /// <summary>True while the quantity is taken out of the product's stock.</summary>
+    [JsonInclude] public bool IsReserved { get; private set; }
+
     private BasketItem() { }
 
     public BasketItem(Product product, int quantity)
@@ -20,6 +23,24 @@ public class BasketItem
         Quantity = quantity;
         // Own copy: EF Core cannot track one Price instance for both the product and the item.
         Price = new Price(product.Price.Value);
+    }
+
+    /// <summary>Takes the whole quantity out of stock, unless that was already done.</summary>
+    public void Reserve()
+    {
+        if (IsReserved) return;
+
+        Product.Stock.ReduceStock(Quantity);
+        IsReserved = true;
+    }
+
+    /// <summary>Returns the quantity to stock, unless that was already done.</summary>
+    public void Release()
+    {
+        if (!IsReserved) return;
+
+        Product.Stock.IncreaseStock(Quantity);
+        IsReserved = false;
     }
 
     public void IncreaseQuantity(int amount)

@@ -34,6 +34,9 @@ namespace Shop.Infrastructure.DataAccess.Migrations
                     b.Property<Guid?>("DiscountId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset>("LastChangedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
@@ -60,6 +63,9 @@ namespace Shop.Infrastructure.DataAccess.Migrations
 
                     b.Property<Guid?>("BasketId")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsReserved")
+                        .HasColumnType("bit");
 
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uniqueidentifier");

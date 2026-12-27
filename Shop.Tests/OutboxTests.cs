@@ -110,7 +110,8 @@ public class OutboxTests
     {
         var product = new Product(Guid.NewGuid(), "picture", "Product", "Description", new Price(10m), new Stock(5));
         var basket = new Basket(Guid.NewGuid());
-        basket.AddItem(product, 2);
+        basket.AddItem(product, 2).Reserve();
+        basket.ReleaseItems();
         var discount = new Discount(0.05m, "5% off", basket.CustomerId);
         basket.ApplyDiscount(discount);
         discount.MarkAsUsed();

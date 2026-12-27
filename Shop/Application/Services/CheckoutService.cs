@@ -22,11 +22,12 @@ public class CheckoutService(IBasketService basketService, IOrderService orderSe
             throw new BusinessRuleException("Cannot check out an empty or completed basket.");
         }
 
+        basketService.ReserveItems(basketId);
         basketService.ApplyDiscountToBasket(basketId, customerId);
 
         var finalPrice = basket.TotalPrice;
 
-        // CompletePurchase saves the order, the basket and both discounts in one transaction.
+        // CompletePurchase saves the order, the basket, the stock and both discounts in one transaction.
         orderService.CreateOrder(basket, finalPrice);
         await basketService.CompletePurchase(basketId, customerId);
     }
