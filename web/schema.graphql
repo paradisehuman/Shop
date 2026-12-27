@@ -44,6 +44,8 @@ type BasketItem {
   product: Product!
   unitPrice: Decimal!
   quantity: Int!
+  "False if the basket was inactive for too long. Checkout reserves the item again if there is enough stock."
+  isReserved: Boolean!
 }
 
 type Discount {

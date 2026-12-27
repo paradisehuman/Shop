@@ -31,10 +31,12 @@ const BasketQuery = graphql(`
       items {
         quantity
         unitPrice
+        isReserved
         product {
           id
           title
           picture
+          stock
         }
       }
     }

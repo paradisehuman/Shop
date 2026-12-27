@@ -22,6 +22,7 @@ public class ShopApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         builder.UseSetting("ConnectionStrings:DefaultConnection", _sqlServer.GetConnectionString());
         builder.UseSetting("Database:MigrateOnStartup", "true");
+        builder.UseSetting("BasketReservation:CheckInterval", "00:00:01");
         builder.UseSetting("RabbitMqOptions:Host", _rabbitMq.Hostname);
         builder.UseSetting("RabbitMqOptions:Port", _rabbitMq.GetMappedPublicPort(5672).ToString());
     }

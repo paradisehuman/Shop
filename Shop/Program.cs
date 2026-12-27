@@ -12,6 +12,7 @@ using Shop.Domain.Events.Product;
 using Shop.Domain.Events.Stock;
 using Shop.GraphQL;
 using Shop.Infrastructure;
+using Shop.Infrastructure.Baskets;
 using Shop.Infrastructure.Contracts;
 using Shop.Infrastructure.DataAccess;
 using Shop.Infrastructure.Inbox;
@@ -44,6 +45,13 @@ builder.Services.AddScoped<IDomainEventDispatcher, RabbitMqDomainEventDispatcher
     .AddScoped<IInbox, EventInbox>()
     .AddHostedService<OutboxBackgroundService>();
 
+builder.Services.AddOptions<BasketReservationOptions>()
+    .BindConfiguration("BasketReservation")
+    .Validate(o => o.Duration > TimeSpan.Zero && o.CheckInterval > TimeSpan.Zero,
+        "BasketReservation needs a Duration and a CheckInterval above zero.")
+    .ValidateOnStart();
+builder.Services.AddHostedService<BasketReleaseBackgroundService>();
+
 builder.Services.AddScoped<ICustomerService, CustomerService>()
     .AddScoped<ICustomerRepository, CustomerRepository>()
     .AddScoped<IProductService, ProductService>()
@@ -72,6 +80,7 @@ builder.Services.AddRebus(
         await bus.Subscribe<BasketCreatedEvent>();
         await bus.Subscribe<BasketItemAddedEvent>();
         await bus.Subscribe<BasketItemRemovedEvent>();
+        await bus.Subscribe<BasketItemsReleasedEvent>();
         await bus.Subscribe<DiscountAppliedEvent>();
         await bus.Subscribe<DiscountCreatedEvent>();
         await bus.Subscribe<BasketCompletedEvent>();

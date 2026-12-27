@@ -260,6 +260,10 @@ div.notice,
   border-bottom: 1px solid var(--line);
 }
 
+.lines .short {
+  color: var(--error);
+}
+
 .lines .picture {
   font-size: 1.25rem;
 }

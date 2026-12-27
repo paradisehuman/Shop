@@ -6,6 +6,8 @@ import { ChangeError, LoadError, Loading, ProductPicture } from '../ui'
 export function BasketPage() {
   const { data: basket, error, refetch } = useBasket()
   const remove = useRemoveFromBasket()
+  const released = basket?.items.some((item) => !item.isReserved)
+  const short = basket?.items.some(isShort)
 
   return (
     <>
@@ -20,8 +22,14 @@ export function BasketPage() {
         <EmptyBasket />
       ) : (
         <>
+          {released && (
+            <p className="notice" role="status">
+              Some items are no longer reserved, because the basket was inactive for too long. You can buy them while they
+              last.{short && ' To check out, remove the items that are short. You can add them again in a smaller quantity.'}
+            </p>
+          )}
           <ul className="lines">
-            {basket.items.map(({ product, quantity, unitPrice }) => (
+            {basket.items.map(({ product, quantity, unitPrice, isReserved }) => (
               <li key={product.id}>
                 <ProductPicture title={product.title} picture={product.picture} />
                 <div>
@@ -29,6 +37,9 @@ export function BasketPage() {
                   <p className="muted">
                     {quantity} × {money(unitPrice)}
                   </p>
+                  {isShort({ product, quantity, isReserved }) && (
+                    <p className="short">{product.stock === 0 ? 'Sold out' : `Only ${product.stock} left`}</p>
+                  )}
                 </div>
                 <strong>{money(quantity * unitPrice)}</strong>
                 <button
@@ -47,13 +58,24 @@ export function BasketPage() {
             <span>Total</span>
             <strong>{money(basket.totalPrice)}</strong>
           </p>
-          <Link to="/checkout" className="button">
-            Go to checkout
-          </Link>
+          {short ? (
+            <button type="button" className="button" disabled>
+              Go to checkout
+            </button>
+          ) : (
+            <Link to="/checkout" className="button">
+              Go to checkout
+            </Link>
+          )}
         </>
       )}
     </>
   )
+}
+
+/** A reserved item is already taken out of the stock, so only the others can be short. */
+function isShort(item: { isReserved: boolean; quantity: number; product: { stock: number } }) {
+  return !item.isReserved && item.product.stock < item.quantity
 }
 
 export function EmptyBasket() {

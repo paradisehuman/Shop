@@ -40,11 +40,17 @@ One project, `Shop`, layered by folder: `Controllers` → `Application/Services`
 The scoped `ShopDbContext` is the unit of work. Repository `SaveAsync` methods save *everything* tracked, not just their argument, while `Add` methods (orders, discounts) only track. Use cases rely on this to be atomic:
 
 - Adding or removing a basket item changes the basket and the product's stock, then saves once through the basket repository.
-- Checkout applies the customer's active discount, adds the order, completes the basket and creates the next 5% discount, all saved by the one `SaveAsync` in `BasketService.CompletePurchase`.
+- Checkout takes the stock of released items again, applies the customer's active discount, adds the order, completes the basket and creates the next 5% discount, all saved by the one `SaveAsync` in `BasketService.CompletePurchase`.
 
 An extra save in the middle of a use case would break this.
 
 `Product`, `Basket` and `Discount` have a shadow `RowVersion` for optimistic concurrency. `BasketRepository.SaveAsync` deliberately marks the basket as modified so that changes to its items are guarded too.
+
+### Abandoned baskets
+
+`BasketReleaseBackgroundService` returns the stock of baskets with no changes for `BasketReservation:Duration`, one scope and one save per basket. The items stay in the basket with `IsReserved` false until the customer adds more of them or checks out.
+
+Change the stock of a basket item only through `BasketItem.Reserve` and `Release`, which keep `IsReserved` in step. Returning the stock of a released item directly would count it twice.
 
 ### Domain events: outbox and inbox
 

@@ -18,6 +18,9 @@ public class Basket : IAggregateRoot, IHasDomainEvents
     public Guid CustomerId { get; private set; }
     [JsonInclude] public BasketStatus Status { get; private set; }
 
+    /// <summary>When an item was last added or removed. Looking at the basket does not count.</summary>
+    [JsonInclude] public DateTimeOffset LastChangedAt { get; private set; }
+
     private readonly List<DomainEvent> _domainEvents = [];
 
     public Price TotalPrice
@@ -63,13 +66,19 @@ public class Basket : IAggregateRoot, IHasDomainEvents
         Id = Guid.NewGuid();
         CustomerId = customerId;
         Status = BasketStatus.Active;
+        LastChangedAt = DateTimeOffset.UtcNow;
         AddDomainEvent(new BasketCreatedEvent(this));
     }
 
-    public void AddItem(Product product, int quantity)
+    /// <summary>Returns the item, whose stock the caller has to take.</summary>
+    public BasketItem AddItem(Product product, int quantity)
     {
         if (Status != BasketStatus.Active)
             throw new BusinessRuleException("Cannot add items to a completed basket.");
+        if (quantity <= 0)
+            throw new BusinessRuleException("Quantity must be greater than zero.");
+
+        LastChangedAt = DateTimeOffset.UtcNow;
 
         var basketItem = Items.FirstOrDefault(i => i.Product.Id == product.Id);
         if (basketItem != null)
@@ -78,11 +87,13 @@ public class Basket : IAggregateRoot, IHasDomainEvents
         }
         else
         {
-            var newItem = new BasketItem(product, quantity);
-            Items.Add(newItem);
+            basketItem = new BasketItem(product, quantity);
+            Items.Add(basketItem);
 
-            AddDomainEvent(new BasketItemAddedEvent(this, newItem));
+            AddDomainEvent(new BasketItemAddedEvent(this, basketItem));
         }
+
+        return basketItem;
     }
 
     public void RemoveItem(Guid productId)
@@ -94,8 +105,34 @@ public class Basket : IAggregateRoot, IHasDomainEvents
         if (item != null)
         {
             Items.Remove(item);
+            LastChangedAt = DateTimeOffset.UtcNow;
             AddDomainEvent(new BasketItemRemovedEvent(this, item));
         }
+    }
+
+    /// <summary>Puts the stock back on sale. The items stay, so the customer can still buy them later.</summary>
+    public void ReleaseItems()
+    {
+        if (Status != BasketStatus.Active)
+            throw new BusinessRuleException("Cannot release a completed basket.");
+        if (!Items.Any(i => i.IsReserved)) return;
+
+        Items.ForEach(i => i.Release());
+        AddDomainEvent(new BasketItemsReleasedEvent(this));
+    }
+
+    /// <summary>Takes the stock of released items again, for all of them or for none.</summary>
+    public void ReserveItems()
+    {
+        var shortItems = Items.Where(i => !i.IsReserved && !i.Product.Stock.IsInStock(i.Quantity))
+            .Select(i => i.Product.Stock.Quantity == 0
+                ? $"{i.Product.Title} (sold out)"
+                : $"{i.Product.Title} ({i.Product.Stock.Quantity} left)")
+            .ToList();
+        if (shortItems.Count > 0)
+            throw new BusinessRuleException($"Not enough stock for {string.Join(", ", shortItems)}. Nothing was bought.");
+
+        Items.ForEach(i => i.Reserve());
     }
 
     public void ApplyDiscount(Discount discount)

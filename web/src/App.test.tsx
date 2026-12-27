@@ -10,7 +10,7 @@ const lamp = { id: 'lamp', title: 'Lamp', description: 'Bright', picture: 'lamp.
 class FakeApi {
   products = [{ ...lamp }]
   customers: string[] = []
-  baskets: Record<string, { customerId: string; quantity: number; status: string }> = {}
+  baskets: Record<string, { customerId: string; quantity: number; status: string; isReserved: boolean }> = {}
   orders: { id: string; customerId: string; createdAt: string; quantity: number; totalPrice: number }[] = []
   /** Answers the next change with this error. */
   failNext: { status: number; detail: string } | null = null
@@ -35,8 +35,10 @@ class FakeApi {
       errors: [{ message: 'Not found.', extensions: { code: 'NOT_FOUND' } }],
       data: { [field]: null },
     })
-    const items = (quantity: number) =>
-      quantity ? [{ quantity, unitPrice: 100, product: lamp, productId: lamp.id, productTitle: lamp.title }] : []
+    const items = (quantity: number, isReserved = true) =>
+      quantity
+        ? [{ quantity, unitPrice: 100, isReserved, product: this.products[0], productId: lamp.id, productTitle: lamp.title }]
+        : []
 
     if (name === 'Products') {
       return { data: { products: { nodes: this.products, pageInfo: { hasNextPage: false, endCursor: null } } } }
@@ -44,7 +46,7 @@ class FakeApi {
     if (name === 'Basket') {
       const basket = this.baskets[variables.id]
       if (!basket) return notFound('basket')
-      return { data: { basket: { ...basket, totalPrice: basket.quantity * 100, items: items(basket.quantity) } } }
+      return { data: { basket: { ...basket, totalPrice: basket.quantity * 100, items: items(basket.quantity, basket.isReserved) } } }
     }
     const mine = this.orders.filter((order) => order.customerId === variables.customerId)
     if (name === 'ActiveDiscount') {
@@ -65,7 +67,7 @@ class FakeApi {
           return Response.json({ detail: 'Customer not found.' }, { status: 404 })
         }
         const id = `basket-${Object.keys(this.baskets).length}`
-        this.baskets[id] = { customerId: body.customerId, quantity: 0, status: 'ACTIVE' }
+        this.baskets[id] = { customerId: body.customerId, quantity: 0, status: 'ACTIVE', isReserved: true }
         return Response.json({ id })
       }
       case 'PUT /backend/api/Basket':
@@ -74,7 +76,7 @@ class FakeApi {
         return new Response()
       case 'DELETE /backend/api/Basket': {
         const basket = this.baskets[params.get('basketId')!]
-        this.products[0].stock += basket.quantity
+        if (basket.isReserved) this.products[0].stock += basket.quantity
         basket.quantity = 0
         return new Response()
       }
@@ -157,6 +159,49 @@ test('stock goes down when an item is added and comes back when it is removed', 
 
   await user.click(screen.getByRole('link', { name: 'Products' }))
   expect(await screen.findByText('2 in stock')).toBeVisible()
+})
+
+/** A basket with two lamps whose customer stayed away for too long. */
+function abandonBasket(stock: number) {
+  api.customers = ['customer-0']
+  api.baskets['basket-0'] = { customerId: 'customer-0', quantity: 2, status: 'ACTIVE', isReserved: false }
+  api.products[0].stock = stock
+  setId('customerId', 'customer-0')
+  setId('basketId', 'basket-0')
+}
+
+test('an abandoned basket keeps its items and can still be bought', async () => {
+  abandonBasket(2)
+  const user = open('/basket')
+
+  expect(await screen.findByText(/no longer reserved/)).toBeVisible()
+  await user.click(screen.getByRole('link', { name: 'Go to checkout' }))
+  await user.click(await screen.findByRole('button', { name: 'Complete purchase' }))
+
+  expect(await screen.findByText(/Purchase complete/)).toBeVisible()
+})
+
+test.each([
+  [1, 'Only 1 left'],
+  [0, 'Sold out'],
+])('an abandoned basket with 2 lamps shows that %d are left', async (stock, message) => {
+  abandonBasket(stock)
+  const user = open('/basket')
+
+  expect(await screen.findByText(message)).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Go to checkout' })).toBeDisabled()
+
+  await user.click(screen.getByRole('button', { name: 'Remove Lamp' }))
+  expect(await screen.findByText('Your basket is empty.')).toBeVisible()
+})
+
+test('a basket in use says nothing about reservations', async () => {
+  const user = open('/')
+  await user.click(await addButton())
+  await user.click(screen.getByRole('link', { name: /^Basket/ }))
+
+  expect(await screen.findByRole('link', { name: 'Go to checkout' })).toBeVisible()
+  expect(screen.queryByText(/no longer reserved/)).not.toBeInTheDocument()
 })
 
 test('a lost race shows the message from the API, and trying again works', async () => {

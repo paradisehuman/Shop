@@ -6,7 +6,7 @@
 Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design, with a small React UI on top. It covers the path from product to purchase:
 
 - **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock. Two customers can't both get the last item.
-- **Baskets** belong to a customer and are locked once purchased.
+- **Baskets** belong to a customer and are locked once purchased. After 30 minutes without changes, a basket's stock goes back on sale. Its items stay, and checkout reserves them again if there is enough stock.
 - **Checkout** completes the basket, saves an order and gives the customer 5% off their next purchase. Each discount works once.
 - **Domain events**, such as `BasketCompletedEvent`, are saved with the change that caused them, then sent to RabbitMQ and handled by Rebus consumers. If RabbitMQ is down, they wait and are sent later. If one arrives twice, it is handled once.
 
@@ -27,7 +27,7 @@ This starts the UI, the API, SQL Server and RabbitMQ, and creates the database. 
 | GraphQL editor | http://localhost:8080/graphql |
 | RabbitMQ management | http://localhost:15672 (`guest` / `guest`) |
 
-The shop is empty at first, and the UI offers to add sample products. If a port is taken, set `WEB_PORT`, `SHOP_PORT` or `RABBITMQ_UI_PORT`. The passwords are defaults for local development only. `docker compose down` stops everything, and adding `-v` also deletes the database.
+The shop is empty at first, and the UI offers to add sample products. If a port is taken, set `WEB_PORT`, `SHOP_PORT` or `RABBITMQ_UI_PORT`. How long a basket keeps its stock, and how often the app checks, are set under `BasketReservation` in [`appsettings.json`](Shop/appsettings.json). The passwords are defaults for local development only. `docker compose down` stops everything, and adding `-v` also deletes the database.
 
 To see a complete purchase, leave the stack running and use a second terminal:
 
@@ -184,7 +184,7 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 
 ## Current limitations
 
-- Stock in a basket stays reserved until the item is removed or bought, so an abandoned basket holds it forever. Reservations that expire would fix this: a background job would return the stock from baskets that have been inactive too long.
+- Abandoned baskets give their stock back, but the baskets themselves are never deleted.
 - There is no login. The UI creates a demo customer and remembers its ID in the browser.
 - Event consumers only log what they receive.
 - The inbox keeps one row per handled event, and nothing deletes old rows yet.
