@@ -1,4 +1,11 @@
 services:
+  web:
+    build: ./web
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:8080"
+    depends_on:
+      - api
+
   api:
     build:
       context: .

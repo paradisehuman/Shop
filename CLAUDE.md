@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Shop is an e-commerce backend (ASP.NET Core, .NET 10, EF Core, SQL Server, RabbitMQ via Rebus) built with Domain-Driven Design. The README has the endpoint list and known limitations; `docs/adr/adr.md` has the reasons behind the design.
+Shop is an e-commerce backend (ASP.NET Core, .NET 10, EF Core, SQL Server, RabbitMQ via Rebus) built with Domain-Driven Design, with a small React UI in `web`. The README has the endpoint list and known limitations; `docs/adr/adr.md` has the reasons behind the design.
 
 ## Commands
 
@@ -12,14 +12,18 @@ dotnet test                                                     # everything; ne
 dotnet test --filter "FullyQualifiedName!~Shop.Tests.Api"       # only tests that don't need Docker
 dotnet test --filter "FullyQualifiedName~OutboxTests.FailedSave_Should_StoreNothing"   # a single test
 
-docker compose up --build            # API on :8080 (/swagger), RabbitMQ UI on :15672
+docker compose up --build            # UI on :3000, API on :8080 (/swagger), RabbitMQ UI on :15672
 ./scripts/smoke-test.sh              # end-to-end check; the compose stack must already be running
 
 dotnet ef migrations add <Name> --project Shop                  # goes to Infrastructure/DataAccess/Migrations
 dotnet ef migrations has-pending-model-changes --project Shop
+
+cd web && npm run dev                # UI on :3000 with the API from compose; SHOP_API sets another address
+cd web && npm test                   # UI tests, no Docker needed
+cd web && npm run build              # also checks the types
 ```
 
-There is no separate lint step. CI builds in Release, runs all tests, and runs the smoke test against the compose stack.
+There is no separate lint step. CI builds in Release, runs all tests, builds and tests the UI, and runs the smoke test against the compose stack.
 
 `compose.yaml` does not publish the SQL Server or RabbitMQ (5672) ports, so running the API with `dotnet run` needs its own instances on `localhost:1433` and `localhost:5672`. Migrations run at startup only when `Database:MigrateOnStartup` is true, which compose and the API tests set.
 
@@ -66,6 +70,15 @@ Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain
 - Root fields are nullable, so one unknown ID doesn't null the whole response.
 - Exceptions go through `GraphQLErrorFilter`, not `ApiExceptionHandler`.
 - Hot Chocolate has its own service container. What its own parts need, such as the error filter's logger, must be passed on with `AddApplicationService<T>()`.
+
+### UI
+
+`web` is React, TypeScript, Vite and TanStack Query. All queries and changes are hooks in `web/src/shop.ts`, on top of `api.ts` (`query` for GraphQL, `change` for REST).
+
+- After changing the GraphQL schema, update `web/schema.graphql` from `/graphql?sdl` (command in the README), or `Schema_Should_MatchTheCopyInTheWebProject` fails. `web/src/gql` is generated from it and not committed.
+- Changes go through `useChange`, which runs them one at a time and then reloads everything on screen.
+- The browser calls `/backend/...`, which Vite (development) and nginx (compose) forward to the API without the prefix. The prefix keeps the UI's `/checkout` page apart from the API's `/checkout`.
+- `afterDiscount` in `money.ts` must round like the stored order total.
 
 ## Tests
 

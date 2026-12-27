@@ -6,6 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 base="http://localhost:${SHOP_PORT:-8080}"
+web="http://localhost:${WEB_PORT:-3000}"
 tag="smoke-$(date +%s)-$$"
 unknown="11111111-1111-1111-1111-111111111111"
 
@@ -68,6 +69,8 @@ for _ in $(seq 60); do
   sleep 1
 done
 call -o /dev/null "$base/swagger/v1/swagger.json"
+expect "status for a page of the UI" "$(status "$web/basket")" 200
+expect "status for the API through the UI" "$(status "$web/backend/graphql?sdl")" 200
 
 product=$(new_id /api/Product "{\"picture\":\"p\",\"title\":\"$tag\",\"description\":\"d\",\"price\":100,\"stock\":10}")
 customer=$(new_id /api/Customer "{\"firstName\":\"$tag\"}")

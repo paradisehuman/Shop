@@ -30,4 +30,8 @@ public class Query
 
     public async Task<IEnumerable<OrderView>?> GetOrdersAsync(Guid customerId, IOrderService orderService) =>
         (await orderService.GetCustomerOrdersAsync(customerId)).Select(OrderView.From);
+
+    [GraphQLDescription("The discount the customer's next checkout will use, if there is one.")]
+    public DiscountView? GetActiveDiscount(Guid customerId, IDiscountService discountService) =>
+        discountService.GetActiveDiscount(customerId) is { } discount ? DiscountView.From(discount) : null;
 }

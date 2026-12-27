@@ -12,4 +12,9 @@ public class DiscountService(IDiscountRepository discountRepository) : IDiscount
         var discount = new Discount(0.05m, "5% off next purchase", customerId);
         discountRepository.Add(discount);
     }
+
+    public Discount? GetActiveDiscount(Guid customerId)
+    {
+        return discountRepository.GetActiveByCustomerId(customerId);
+    }
 }
