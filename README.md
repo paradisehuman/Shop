@@ -6,6 +6,7 @@
 Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design, with a small React UI on top. It covers the path from product to purchase:
 
 - **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock. Two customers can't both get the last item.
+- **Customers** register with an email and password. They reach only their own baskets, orders and discounts.
 - **Baskets** belong to a customer and are locked once purchased. After 30 minutes without changes, a basket's stock goes back on sale. Its items stay, and checkout reserves them again if there is enough stock.
 - **Checkout** completes the basket, saves an order and gives the customer 5% off their next purchase. Each discount works once.
 - **Domain events**, such as `BasketCompletedEvent`, are saved with the change that caused them, then sent to RabbitMQ and handled by Rebus consumers. If RabbitMQ is down, they wait and are sent later. If one arrives twice, it is handled once.
@@ -35,7 +36,7 @@ To see a complete purchase, leave the stack running and use a second terminal:
 ./scripts/smoke-test.sh
 ```
 
-It creates a product and a customer, buys twice, and checks that the second purchase is 5% cheaper. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back.
+It creates a product, registers two customers, buys twice, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back.
 
 ### With Terraform
 
@@ -67,7 +68,7 @@ flowchart LR
 
     subgraph API["Shop API (ASP.NET Core, .NET 10)"]
         GraphQL["GraphQL queries"] --> Services
-        Controllers --> Services["Application services<br/>Basket, Checkout, Product,<br/>Customer, Discount"]
+        Controllers --> Services["Application services<br/>Account, Basket, Checkout,<br/>Product, Discount"]
         Services --> Domain["Domain<br/>Aggregates, value objects,<br/>domain events"]
         Services --> Repositories["Repositories<br/>EF Core"]
         Outbox["Outbox<br/>background service"]
@@ -89,7 +90,7 @@ flowchart LR
 | `Shop/GraphQL` | GraphQL queries and the types they return |
 | `Shop/Application` | Services that coordinate each use case |
 | `Shop/Domain` | Entities, value objects, events and repository interfaces |
-| `Shop/Infrastructure` | EF Core, migrations, repositories, the outbox, the inbox and RabbitMQ publishing |
+| `Shop/Infrastructure` | EF Core, migrations, repositories, accounts, the outbox, the inbox and RabbitMQ publishing |
 | `Shop.Tests` | Unit, integration and API tests |
 | `web` | The React UI |
 | `infra` | The same stack as Docker Compose, in Terraform |
@@ -98,56 +99,62 @@ The reasons behind the design are in the [architecture decision record](docs/adr
 
 ## API
 
-`POST` and `PUT` take a JSON body. `GET` and `DELETE` take query parameters, unless shown in the path. Creating a product, customer or basket returns its ID, for example `{"id":"..."}`.
+`POST` and `PUT` take a JSON body. `GET` and `DELETE` take query parameters, unless shown in the path. Creating a product or basket returns its ID, for example `{"id":"..."}`, and registering returns the customer's ID.
 
 | Method | Path | Fields or parameters |
 | --- | --- | --- |
 | `POST` | `/api/Product` | `picture`, `title`, `description`, `price`, `stock` |
-| `POST` | `/api/Customer` | `firstName` |
-| `POST` | `/api/Basket` | `customerId` |
+| `POST` | `/api/Account/register` | `firstName`, `email`, `password` |
+| `POST` | `/api/Account/login` | `email`, `password` |
+| `POST` | `/api/Account/logout` | none |
+| `POST` | `/api/Basket` | none |
 | `PUT` | `/api/Basket` | `basketId`, `productId`, `quantity` |
 | `DELETE` | `/api/Basket` | `basketId`, `productId` |
 | `GET` | `/api/Basket/get-basket-total-price` | `basketId` |
 | `GET` | `/api/Basket/get-all-discounted-prices` | none |
-| `POST` | `/checkout` | `basketId`, `customerId` |
-| `GET` | `/api/Order` | `customerId` |
+| `POST` | `/checkout` | `basketId` |
+| `GET` | `/api/Order` | none |
 | `GET` | `/api/Order/{id}` | none |
 
-Unknown IDs return `404`. Invalid values and broken rules, such as buying more than is in stock, return `400`. If two requests change the same product or basket at once, one succeeds and the other gets `409` and can try again. All of these use the standard [problem details](https://www.rfc-editor.org/rfc/rfc9457) format.
+Registering and signing in set a cookie, which browsers send by themselves. With `curl`, use `-c cookies.txt` to keep it and `-b cookies.txt` to send it. Baskets, checkout and orders need it and return `401` without it. Products, and for now the discount total, are open to everyone.
+
+Unknown IDs return `404`, and so do the IDs of someone else's basket or order. Invalid values and broken rules, such as buying more than is in stock, return `400`. If two requests change the same product or basket at once, one succeeds and the other gets `409` and can try again. All of these use the standard [problem details](https://www.rfc-editor.org/rfc/rfc9457) format.
 
 ### GraphQL
 
-`/graphql` is for reading only: products, baskets and orders. All changes go through the REST endpoints above.
+`/graphql` is for reading only: products, baskets, orders and the account. All changes go through the REST endpoints above.
 
 | Query | Returns |
 | --- | --- |
 | `products(first, after)` | Products by title, up to 50 per page |
 | `product(id)` | One product with its price and stock |
+| `me` | The signed-in customer's first name and email, or null |
+| `openBasket` | The basket the customer is filling, or null |
 | `basket(id)` | A basket with its items, discount and total |
 | `order(id)` | One order |
-| `orders(customerId)` | A customer's orders, newest first |
-| `activeDiscount(customerId)` | The discount the customer's next checkout will use, if any |
+| `orders` | The customer's orders, newest first |
+| `activeDiscount` | The discount the customer's next checkout will use, if any |
 
 For example, one request can load a page of products and a basket:
 
 ```graphql
-query ($basketId: UUID!) {
+query {
   products(first: 10) {
     nodes { id title price stock }
     pageInfo { hasNextPage endCursor }
   }
-  basket(id: $basketId) {
+  openBasket {
     totalPrice
     items { quantity product { title } }
   }
 }
 ```
 
-An unknown ID gives that field an error with the code `NOT_FOUND`, and the other fields still return their data. The schema can be downloaded from `/graphql?sdl`.
+All fields except `products`, `product` and `me` need a sign-in, and give an error with the code `NOT_SIGNED_IN` without one. An unknown ID gives that field an error with the code `NOT_FOUND`, and the other fields still return their data. The schema can be downloaded from `/graphql?sdl`.
 
 ## UI
 
-The UI in `web` has four screens: products, basket, checkout and orders. It is built with React, TypeScript, Vite and TanStack Query. It reads through GraphQL and makes changes through REST.
+The UI in `web` has screens for products, the basket, checkout, orders and signing in. Visitors can look at the products. When they add one to the basket, they sign in or register first, and the product is then added. It is built with React, TypeScript, Vite and TanStack Query. It reads through GraphQL and makes changes through REST.
 
 To work on it, install [Node.js 26](https://nodejs.org), keep the Docker Compose stack running for the API, and stop its `web` container to free port 3000:
 
@@ -185,13 +192,14 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 ## Current limitations
 
 - Abandoned baskets give their stock back, but the baskets themselves are never deleted.
-- There is no login. The UI creates a demo customer and remembers its ID in the browser.
+- Anyone can add products and see the total of all discounts. There is no admin yet.
+- The shop can't send email, so emails are not confirmed and a forgotten password can't be reset.
 - Event consumers only log what they receive.
 - The inbox keeps one row per handled event, and nothing deletes old rows yet.
 
 ## Tech stack
 
-.NET 10, ASP.NET Core, Hot Chocolate (GraphQL), EF Core 10, SQL Server 2022, RabbitMQ, Rebus, xUnit, Moq, AwesomeAssertions, Testcontainers, React, TypeScript, Vite, TanStack Query, Vitest, Docker Compose, Terraform and GitHub Actions.
+.NET 10, ASP.NET Core, ASP.NET Core Identity, Hot Chocolate (GraphQL), EF Core 10, SQL Server 2022, RabbitMQ, Rebus, xUnit, Moq, AwesomeAssertions, Testcontainers, React, TypeScript, Vite, TanStack Query, Vitest, Docker Compose, Terraform and GitHub Actions.
 
 ## License
 

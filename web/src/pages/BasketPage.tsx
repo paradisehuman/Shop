@@ -47,7 +47,7 @@ export function BasketPage() {
                   className="secondary"
                   aria-label={`Remove ${product.title}`}
                   disabled={remove.isPending}
-                  onClick={() => remove.mutate(product.id)}
+                  onClick={() => remove.mutate({ basketId: basket.id, productId: product.id })}
                 >
                   Remove
                 </button>

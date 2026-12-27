@@ -27,7 +27,7 @@ public class UnitTests
         var basketService = new BasketService(mockBasketRepository.Object, mockProductService.Object, null, null, null);
 
         // Act
-        await basketService.AddItemToBasketAsync(basketId, productId, 1);
+        await basketService.AddItemToBasketAsync(basketId, customerId, productId, 1);
 
         // Assert
         basket.Items.Should().ContainSingle();

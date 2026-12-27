@@ -40,7 +40,7 @@ function Checkout() {
   if (!basket.data?.items.length) return <EmptyBasket />
 
   // The API applies the discount during checkout, so until then the basket has its full price.
-  const subtotal = basket.data.totalPrice
+  const { id, totalPrice: subtotal } = basket.data
   const total = discount.data ? afterDiscount(subtotal, discount.data.value) : subtotal
 
   return (
@@ -68,7 +68,7 @@ function Checkout() {
       <ChangeError error={checkout.error} />
       <button
         type="button"
-        onClick={() => checkout.mutate(undefined, { onSuccess: () => navigate('/orders', { state: { purchased: true } }) })}
+        onClick={() => checkout.mutate(id, { onSuccess: () => navigate('/orders', { state: { purchased: true } }) })}
       >
         Complete purchase
       </button>

@@ -1,4 +1,3 @@
-using System.Net.Http.Json;
 using System.Text.Json;
 using AwesomeAssertions;
 
@@ -10,9 +9,10 @@ public class GraphQLTests(ShopApiFactory factory) : ApiTestBase(factory)
     public async Task Product_Should_ShowPriceAndCurrentStock()
     {
         var product = await CreateProductAsync(price: 12.5m, stock: 5);
-        await AddItemAsync(await CreateBasketAsync(await CreateCustomerAsync()), product, 2);
+        var customer = await CreateCustomerAsync();
+        await AddItemAsync(customer, await CreateBasketAsync(customer), product, 2);
 
-        var data = await QueryAsync($$"""{ product(id: "{{product}}") { id title description picture price stock } }""");
+        var data = await QueryAsync(Client, $$"""{ product(id: "{{product}}") { id title description picture price stock } }""");
 
         var result = data.GetProperty("product");
         result.GetProperty("id").GetGuid().Should().Be(product);
@@ -36,7 +36,7 @@ public class GraphQLTests(ShopApiFactory factory) : ApiTestBase(factory)
         do
         {
             var after = cursor is null ? "" : $", after: \"{cursor}\"";
-            var data = await QueryAsync(
+            var data = await QueryAsync(Client,
                 $$"""{ products(first: 2{{after}}) { nodes { id } pageInfo { hasNextPage endCursor } } }""");
             var page = data.GetProperty("products");
             var ids = page.GetProperty("nodes").EnumerateArray().Select(p => p.GetProperty("id").GetGuid()).ToList();
@@ -52,8 +52,8 @@ public class GraphQLTests(ShopApiFactory factory) : ApiTestBase(factory)
     [Fact]
     public async Task Products_Should_RefuseMoreThan50PerPage()
     {
-        await QueryAsync("{ products(first: 50) { nodes { id } } }");
-        var error = await QueryErrorAsync("{ products(first: 51) { nodes { id } } }");
+        await QueryAsync(Client, "{ products(first: 50) { nodes { id } } }");
+        var error = await QueryErrorAsync(Client, "{ products(first: 51) { nodes { id } } }");
 
         error.GetProperty("message").GetString().Should().Contain("maximum allowed items per page");
     }
@@ -68,7 +68,7 @@ public class GraphQLTests(ShopApiFactory factory) : ApiTestBase(factory)
         var active = await CreateBasketAsync(customer);
 
         const string fields = "status totalPrice discount { title value } items { quantity unitPrice isReserved product { id title } }";
-        var data = await QueryAsync($$"""
+        var data = await QueryAsync(customer, $$"""
             {
               discounted: basket(id: "{{discounted}}") { {{fields}} }
               active: basket(id: "{{active}}") { {{fields}} }
@@ -99,7 +99,7 @@ public class GraphQLTests(ShopApiFactory factory) : ApiTestBase(factory)
         await BuyAsync(customer, product, quantity: 2);
 
         const string fields = "id customerId createdAt totalPrice items { productId productTitle unitPrice quantity }";
-        var data = await QueryAsync($$"""{ orders(customerId: "{{customer}}") { {{fields}} } }""");
+        var data = await QueryAsync(customer, $$"""{ orders { {{fields}} } }""");
 
         var orders = data.GetProperty("orders").EnumerateArray().ToList();
         orders.Select(o => o.GetProperty("totalPrice").GetDecimal()).Should().Equal(190m, 100m);
@@ -112,7 +112,7 @@ public class GraphQLTests(ShopApiFactory factory) : ApiTestBase(factory)
         order.GetProperty("createdAt").GetString().Should().MatchRegex(@"(Z|\+00:00)$");
 
         var id = order.GetProperty("id").GetGuid();
-        var single = await QueryAsync($$"""{ order(id: "{{id}}") { {{fields}} } }""");
+        var single = await QueryAsync(customer, $$"""{ order(id: "{{id}}") { {{fields}} } }""");
         single.GetProperty("order").GetRawText().Should().Be(order.GetRawText());
     }
 
@@ -120,10 +120,9 @@ public class GraphQLTests(ShopApiFactory factory) : ApiTestBase(factory)
     [InlineData("product(id: \"11111111-1111-1111-1111-111111111111\") { id }", "Product not found.")]
     [InlineData("basket(id: \"11111111-1111-1111-1111-111111111111\") { id }", "Basket not found.")]
     [InlineData("order(id: \"11111111-1111-1111-1111-111111111111\") { id }", "Order not found.")]
-    [InlineData("orders(customerId: \"11111111-1111-1111-1111-111111111111\") { id }", "Customer not found.")]
     public async Task UnknownIds_Should_ReturnNotFoundErrors(string field, string message)
     {
-        var error = await QueryErrorAsync($"{{ {field} }}");
+        var error = await QueryErrorAsync(await CreateCustomerAsync(), $"{{ {field} }}");
 
         error.GetProperty("message").GetString().Should().Be(message);
         error.GetProperty("extensions").GetProperty("code").GetString().Should().Be("NOT_FOUND");
@@ -135,16 +134,15 @@ public class GraphQLTests(ShopApiFactory factory) : ApiTestBase(factory)
         var product = await CreateProductAsync(price: 1m, stock: 1);
         var unknown = Guid.NewGuid();
 
-        var result = await SendAsync($$"""
+        var result = await SendAsync(await CreateCustomerAsync(), $$"""
             {
               product(id: "{{product}}") { id }
               basket(id: "{{unknown}}") { id }
               order(id: "{{unknown}}") { id }
-              orders(customerId: "{{unknown}}") { id }
             }
             """);
 
-        result.GetProperty("errors").GetArrayLength().Should().Be(3);
+        result.GetProperty("errors").GetArrayLength().Should().Be(2);
         var data = result.GetProperty("data");
         data.GetProperty("product").GetProperty("id").GetGuid().Should().Be(product);
         data.GetProperty("basket").ValueKind.Should().Be(JsonValueKind.Null);
@@ -161,10 +159,10 @@ public class GraphQLTests(ShopApiFactory factory) : ApiTestBase(factory)
         var fields = Enumerable.Range(0, 10).Select(i => $$"""
             p{{i}}: product(id: "{{product}}") { id }
             b{{i}}: basket(id: "{{basket}}") { id }
-            o{{i}}: orders(customerId: "{{customer}}") { id }
-            d{{i}}: activeDiscount(customerId: "{{customer}}") { value }
+            o{{i}}: orders { id }
+            d{{i}}: activeDiscount { value }
             """);
-        var data = await QueryAsync($"{{ {string.Join('\n', fields)} }}");
+        var data = await QueryAsync(customer, $"{{ {string.Join('\n', fields)} }}");
 
         data.EnumerateObject().Should().HaveCount(40);
     }
@@ -174,12 +172,12 @@ public class GraphQLTests(ShopApiFactory factory) : ApiTestBase(factory)
     {
         var product = await CreateProductAsync(price: 100m, stock: 10);
         var customer = await CreateCustomerAsync();
-        var query = $$"""{ activeDiscount(customerId: "{{customer}}") { title value } }""";
+        const string query = "{ activeDiscount { title value } }";
 
-        (await QueryAsync(query)).GetProperty("activeDiscount").ValueKind.Should().Be(JsonValueKind.Null);
+        (await QueryAsync(customer, query)).GetProperty("activeDiscount").ValueKind.Should().Be(JsonValueKind.Null);
         await BuyAsync(customer, product, quantity: 1);
 
-        var discount = (await QueryAsync(query)).GetProperty("activeDiscount");
+        var discount = (await QueryAsync(customer, query)).GetProperty("activeDiscount");
         discount.GetProperty("title").GetString().Should().Be("5% off next purchase");
         discount.GetProperty("value").GetDecimal().Should().Be(0.05m);
     }
@@ -198,27 +196,8 @@ public class GraphQLTests(ShopApiFactory factory) : ApiTestBase(factory)
     [Fact]
     public async Task Schema_Should_NotOfferChanges()
     {
-        var data = await QueryAsync("{ __schema { mutationType { name } } }");
+        var data = await QueryAsync(Client, "{ __schema { mutationType { name } } }");
 
         data.GetProperty("__schema").GetProperty("mutationType").ValueKind.Should().Be(JsonValueKind.Null);
-    }
-
-    private async Task<JsonElement> QueryAsync(string query)
-    {
-        var result = await SendAsync(query);
-        result.TryGetProperty("errors", out var errors).Should().BeFalse($"the query should succeed, but got {errors}");
-        return result.GetProperty("data");
-    }
-
-    private async Task<JsonElement> QueryErrorAsync(string query)
-    {
-        var result = await SendAsync(query);
-        return result.GetProperty("errors").EnumerateArray().Should().ContainSingle().Subject;
-    }
-
-    private async Task<JsonElement> SendAsync(string query)
-    {
-        var response = await Client.PostAsJsonAsync("/graphql", new { query });
-        return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 }

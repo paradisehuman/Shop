@@ -13,7 +13,6 @@ public class CheckoutIntegrationTests
     private readonly ShopDbContext _dbContext;
     private readonly BasketService _basketService;
     private readonly ProductService _productService;
-    private readonly CustomerService _customerService;
 
     public CheckoutIntegrationTests()
     {
@@ -33,7 +32,6 @@ public class CheckoutIntegrationTests
         // Set up services
         _productService = new ProductService(productRepository);
         var discountService = new DiscountService(discountRepository);
-        _customerService = new CustomerService(customerRepository);
         _basketService = new BasketService(basketRepository, _productService, discountRepository, discountService,
             customerRepository);
     }
@@ -47,7 +45,7 @@ public class CheckoutIntegrationTests
         var product = await _dbContext.Products.FirstAsync();
 
         // 2. Create a Customer (this might be tracked elsewhere)
-        await _customerService.CreateCustomerAsync("Test First Name");
+        _dbContext.Customers.Add(new Customer("Test First Name"));
         await _dbContext.SaveChangesAsync(); // Save customer to the in-memory DB
         var customer = await _dbContext.Customers.FirstAsync();
 
@@ -56,7 +54,7 @@ public class CheckoutIntegrationTests
         await _dbContext.SaveChangesAsync();
         var basket = await _dbContext.Baskets.FirstAsync();
         
-        await _basketService.AddItemToBasketAsync(basket.Id, product.Id, 2); // Add 2 units of product
+        await _basketService.AddItemToBasketAsync(basket.Id, customer.Id, product.Id, 2); // Add 2 units of product
         await _dbContext.SaveChangesAsync(); // Save basket and stock changes to DB
 
         // 4. Checkout the Basket

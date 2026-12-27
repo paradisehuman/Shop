@@ -17,6 +17,8 @@ public class GraphQLErrorFilter(ILogger<GraphQLErrorFilter> logger) : IErrorFilt
                 return error;
             case NotFoundException exception:
                 return error.WithMessage(exception.Message).WithCode("NOT_FOUND").WithException(null);
+            case NotSignedInException exception:
+                return error.WithMessage(exception.Message).WithCode("NOT_SIGNED_IN").WithException(null);
             default:
                 logger.LogError(error.Exception, "GraphQL field {Path} failed", error.Path);
                 return error;

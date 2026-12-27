@@ -8,21 +8,14 @@ public class CheckoutService(IBasketService basketService, IOrderService orderSe
 {
     public async Task CheckoutAsync(Guid basketId, Guid customerId)
     {
-        var basket = basketService.GetBasket(basketId);
-
-        if (basket == null) throw new NotFoundException("Basket not found.");
-
-        if (basket.CustomerId != customerId)
-        {
-            throw new BusinessRuleException("The basket belongs to another customer.");
-        }
+        var basket = basketService.GetBasket(basketId, customerId);
 
         if (basket.Status != BasketStatus.Active || basket.Items.Count == 0)
         {
             throw new BusinessRuleException("Cannot check out an empty or completed basket.");
         }
 
-        basketService.ReserveItems(basketId);
+        basketService.ReserveItems(basketId, customerId);
         basketService.ApplyDiscountToBasket(basketId, customerId);
 
         var finalPrice = basket.TotalPrice;

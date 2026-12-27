@@ -1,8 +1,8 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { QueryCache, QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router'
 import { ApiError, change, query } from './api'
 import { graphql } from './gql'
 import { sampleProducts } from './sampleProducts'
-import { getId, setId, useId } from './session'
 
 const ProductsQuery = graphql(`
   query Products($after: String) {
@@ -23,10 +23,19 @@ const ProductsQuery = graphql(`
   }
 `)
 
+const MeQuery = graphql(`
+  query Me {
+    me {
+      firstName
+      email
+    }
+  }
+`)
+
 const BasketQuery = graphql(`
-  query Basket($id: UUID!) {
-    basket(id: $id) {
-      status
+  query OpenBasket {
+    openBasket {
+      id
       totalPrice
       items {
         quantity
@@ -43,9 +52,17 @@ const BasketQuery = graphql(`
   }
 `)
 
+const BasketIdQuery = graphql(`
+  query OpenBasketId {
+    openBasket {
+      id
+    }
+  }
+`)
+
 const DiscountQuery = graphql(`
-  query ActiveDiscount($customerId: UUID!) {
-    activeDiscount(customerId: $customerId) {
+  query ActiveDiscount {
+    activeDiscount {
       title
       value
     }
@@ -53,8 +70,8 @@ const DiscountQuery = graphql(`
 `)
 
 const OrdersQuery = graphql(`
-  query Orders($customerId: UUID!) {
-    orders(customerId: $customerId) {
+  query Orders {
+    orders {
       id
       createdAt
       totalPrice
@@ -68,6 +85,25 @@ const OrdersQuery = graphql(`
   }
 `)
 
+export function createClient() {
+  const client: QueryClient = new QueryClient({
+    // Errors are shown with a "Try again" button, so there are no silent retries.
+    defaultOptions: { queries: { retry: false } },
+    queryCache: new QueryCache({
+      // The sign-in has ended, so the pages that need one lead to the sign-in page.
+      onError: (error) => {
+        if (isNotSignedIn(error)) client.setQueryData(['me'], null)
+      },
+    }),
+  })
+  return client
+}
+
+/** The signed-in customer, or null. */
+export function useMe() {
+  return useQuery({ queryKey: ['me'], queryFn: async () => (await query(MeQuery, {})).me ?? null })
+}
+
 export function useProducts() {
   return useInfiniteQuery({
     queryKey: ['products'],
@@ -80,57 +116,79 @@ export function useProducts() {
   })
 }
 
-/** The open basket, or null if there is none. */
-export function useBasket() {
-  const id = useId('basketId')
-  return useQuery({
-    queryKey: ['basket', id],
-    queryFn: async () => {
-      if (!id) return null
-      const basket = await query(BasketQuery, { id }).then((data) => data.basket, nullIfNotFound)
-      if (basket?.status === 'ACTIVE') return basket
+/** Reads something that belongs to the signed-in customer. The email in the key keeps customers apart. */
+function useMine<T>(name: string, queryFn: () => Promise<T>) {
+  const { data: me } = useMe()
+  return useQuery({ queryKey: [name, me?.email], queryFn, enabled: !!me })
+}
 
-      // Bought in another tab, or the database was reset.
-      if (getId('basketId') === id) setId('basketId', null)
-      return null
+/** The open basket, or null if there is none. */
+export const useBasket = () => useMine('basket', async () => (await query(BasketQuery, {})).openBasket ?? null)
+
+/** The discount that the next checkout will use, or null if there is none. */
+export const useDiscount = () => useMine('discount', async () => (await query(DiscountQuery, {})).activeDiscount ?? null)
+
+export const useOrders = () => useMine('orders', async () => (await query(OrdersQuery, {})).orders ?? [])
+
+export type ChosenProduct = { id: string; title: string }
+
+type SignIn = {
+  /** Only for a new account. */
+  firstName?: string
+  email: string
+  password: string
+  /** Added to the basket right after signing in. */
+  product?: ChosenProduct
+  /** The page to go to afterwards. */
+  from?: string
+}
+
+export function useSignIn() {
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  return useMutation({
+    scope,
+    mutationFn: async ({ firstName, email, password, product }: SignIn) => {
+      if (firstName === undefined) await change('POST', '/api/Account/login', { email, password })
+      else await change('POST', '/api/Account/register', { firstName, email, password })
+
+      if (!product) return null
+      // The customer is signed in by now, so a problem with the item must not look like a failed sign-in.
+      return addToBasket(product.id).then(
+        () => ({ added: product.title }),
+        (error: Error) => ({ notAdded: error.message }),
+      )
+    },
+    onSuccess: (state, { from }) => {
+      navigate(from ?? '/', { replace: true, state })
+      client.resetQueries()
     },
   })
 }
 
-/** The discount that the next checkout will use, or null if there is none. */
-export function useDiscount() {
-  const customerId = useId('customerId')
-  return useQuery({
-    queryKey: ['discount', customerId],
-    queryFn: async () =>
-      customerId ? ((await query(DiscountQuery, { customerId })).activeDiscount ?? null) : null,
+export function useSignOut() {
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  return useMutation({
+    scope,
+    mutationFn: () => change('POST', '/api/Account/logout'),
+    onSuccess: () => {
+      navigate('/')
+      client.resetQueries()
+    },
   })
 }
 
-export function useOrders() {
-  const customerId = useId('customerId')
-  return useQuery({
-    queryKey: ['orders', customerId],
-    queryFn: async () =>
-      customerId ? ((await query(OrdersQuery, { customerId }).then((data) => data.orders, nullIfNotFound)) ?? []) : [],
-  })
-}
-
-export const useAddToBasket = () =>
-  useChange(async (productId: string) => {
-    const basketId = getId('basketId') ?? (await startBasket())
-    await change('PUT', '/api/Basket', { basketId, productId, quantity: 1 })
-  })
+export const useAddToBasket = () => useChange(({ id }: ChosenProduct) => addToBasket(id))
 
 export const useRemoveFromBasket = () =>
-  useChange(async (productId: string) => {
-    await change('DELETE', `/api/Basket?basketId=${getId('basketId')}&productId=${productId}`)
+  useChange(async ({ basketId, productId }: { basketId: string; productId: string }) => {
+    await change('DELETE', `/api/Basket?basketId=${basketId}&productId=${productId}`)
   })
 
 export const useCheckout = () =>
-  useChange(async () => {
-    await change('POST', '/checkout', { basketId: getId('basketId'), customerId: getId('customerId') })
-    setId('basketId', null)
+  useChange(async (basketId: string) => {
+    await change('POST', '/checkout', { basketId })
   })
 
 export const useAddSampleProducts = () =>
@@ -138,35 +196,24 @@ export const useAddSampleProducts = () =>
     for (const product of sampleProducts) await change('POST', '/api/Product', product)
   })
 
+/** Changes run one at a time: two quick clicks must not start two baskets. */
+const scope = { id: 'shop' }
+
 /** Runs a change, then reloads what is on screen. It also reloads after an error, which often means old data. */
 function useChange<TInput = void>(mutationFn: (input: TInput) => Promise<void>) {
   const client = useQueryClient()
   return useMutation({
     mutationFn,
-    // One at a time: two quick clicks must not start two baskets.
-    scope: { id: 'shop' },
+    scope,
     onSettled: () => client.invalidateQueries(),
   })
 }
 
-async function startBasket() {
-  const customerId = getId('customerId') ?? (await createCustomer())
-  const basketId = await change('POST', '/api/Basket', { customerId }).catch(async (error) => {
-    if (!(error instanceof ApiError && error.notFound)) throw error
-    // The database was reset, so this customer is gone.
-    return change('POST', '/api/Basket', { customerId: await createCustomer() })
-  })
-  setId('basketId', basketId)
-  return basketId
+async function addToBasket(productId: string) {
+  // Asks again instead of using the basket on screen, which may have been bought on another device.
+  const { openBasket } = await query(BasketIdQuery, {})
+  const basketId = openBasket?.id ?? (await change('POST', '/api/Basket'))
+  await change('PUT', '/api/Basket', { basketId, productId, quantity: 1 })
 }
 
-async function createCustomer() {
-  const id = await change('POST', '/api/Customer', { firstName: 'Demo' })
-  setId('customerId', id)
-  return id
-}
-
-function nullIfNotFound(error: unknown) {
-  if (error instanceof ApiError && error.notFound) return null
-  throw error
-}
+export const isNotSignedIn = (error: unknown) => error instanceof ApiError && error.notSignedIn

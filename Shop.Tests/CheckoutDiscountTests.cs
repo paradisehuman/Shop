@@ -14,7 +14,6 @@ public class CheckoutDiscountTests
 {
     private readonly ShopDbContext _db;
     private readonly ProductService _products;
-    private readonly CustomerService _customers;
     private readonly BasketService _baskets;
     private readonly CheckoutService _checkout;
     private readonly OrderService _orders;
@@ -28,7 +27,6 @@ public class CheckoutDiscountTests
         var discountRepository = new DiscountRepository(_db);
         _products = new ProductService(new ProductRepository(_db));
         var customerRepository = new CustomerRepository(_db);
-        _customers = new CustomerService(customerRepository);
         _baskets = new BasketService(new BasketRepository(_db), _products, discountRepository,
             new DiscountService(discountRepository), customerRepository);
         _orders = new OrderService(new OrderRepository(_db), customerRepository);
@@ -61,7 +59,7 @@ public class CheckoutDiscountTests
 
         _db.ChangeTracker.Clear();
         var order = (await _orders.GetCustomerOrdersAsync(customer.Id)).Should().ContainSingle().Subject;
-        (await _orders.GetOrderAsync(order.Id)).Items.Should().HaveCount(1);
+        (await _orders.GetOrderAsync(order.Id, customer.Id)).Items.Should().HaveCount(1);
         order.CustomerId.Should().Be(customer.Id);
         order.TotalPrice.Value.Should().Be(200m);
         order.CreatedAt.Should().BeOnOrAfter(before).And.BeOnOrBefore(after);
@@ -87,12 +85,12 @@ public class CheckoutDiscountTests
     public async Task Create_Should_ReturnSavedIds()
     {
         var productId = await _products.CreateProductAsync("picture", "Product", "Description", 100m, 10);
-        var customerId = await _customers.CreateCustomerAsync("Test");
-        var basketId = await _baskets.CreateBasketAsync(customerId);
+        var customer = _db.Customers.Add(new Customer("Test")).Entity;
+        await _db.SaveChangesAsync();
+        var basketId = await _baskets.CreateBasketAsync(customer.Id);
 
         _db.ChangeTracker.Clear();
         (await _db.Products.SingleAsync()).Id.Should().Be(productId);
-        (await _db.Customers.SingleAsync()).Id.Should().Be(customerId);
         (await _db.Baskets.SingleAsync()).Id.Should().Be(basketId);
     }
 
@@ -112,7 +110,7 @@ public class CheckoutDiscountTests
         var (product, customer) = await SeedAsync();
         await BuyAsync(product, customer, 1);
         var basket = await CreateBasketAsync(customer);
-        await _baskets.AddItemToBasketAsync(basket.Id, product.Id, 1);
+        await _baskets.AddItemToBasketAsync(basket.Id, customer.Id, product.Id, 1);
         var saves = 0;
         _db.SavedChanges += (_, _) => saves++;
 
@@ -129,10 +127,10 @@ public class CheckoutDiscountTests
         var saves = 0;
         _db.SavedChanges += (_, _) => saves++;
 
-        await _baskets.AddItemToBasketAsync(basket.Id, product.Id, 1);
+        await _baskets.AddItemToBasketAsync(basket.Id, customer.Id, product.Id, 1);
         saves.Should().Be(1);
 
-        await _baskets.RemoveItemFromBasketAsync(basket.Id, product.Id);
+        await _baskets.RemoveItemFromBasketAsync(basket.Id, customer.Id, product.Id);
         saves.Should().Be(2);
     }
 
@@ -157,11 +155,11 @@ public class CheckoutDiscountTests
         Func<Task>[] calls =
         [
             () => _baskets.CreateBasketAsync(unknown),
-            () => _baskets.AddItemToBasketAsync(unknown, product.Id, 1),
-            () => _baskets.AddItemToBasketAsync(basket.Id, unknown, 1),
-            () => _baskets.RemoveItemFromBasketAsync(basket.Id, unknown),
+            () => _baskets.AddItemToBasketAsync(unknown, customer.Id, product.Id, 1),
+            () => _baskets.AddItemToBasketAsync(basket.Id, customer.Id, unknown, 1),
+            () => _baskets.RemoveItemFromBasketAsync(basket.Id, customer.Id, unknown),
             () => _checkout.CheckoutAsync(unknown, customer.Id),
-            () => _orders.GetOrderAsync(unknown),
+            () => _orders.GetOrderAsync(unknown, customer.Id),
             () => _orders.GetCustomerOrdersAsync(unknown)
         ];
 
@@ -173,11 +171,11 @@ public class CheckoutDiscountTests
     {
         var (product, customer) = await SeedAsync();
         var basket = await CreateBasketAsync(customer);
-        await _baskets.AddItemToBasketAsync(basket.Id, product.Id, 1);
+        await _baskets.AddItemToBasketAsync(basket.Id, customer.Id, product.Id, 1);
 
         var act = () => _checkout.CheckoutAsync(basket.Id, Guid.NewGuid());
 
-        await act.Should().ThrowAsync<BusinessRuleException>();
+        await act.Should().ThrowAsync<NotFoundException>();
     }
 
     [Fact]
@@ -186,8 +184,8 @@ public class CheckoutDiscountTests
         var (product, customer) = await SeedAsync();
         var basket = await BuyAsync(product, customer, 2);
 
-        var add = () => _baskets.AddItemToBasketAsync(basket.Id, product.Id, 1);
-        var remove = () => _baskets.RemoveItemFromBasketAsync(basket.Id, product.Id);
+        var add = () => _baskets.AddItemToBasketAsync(basket.Id, customer.Id, product.Id, 1);
+        var remove = () => _baskets.RemoveItemFromBasketAsync(basket.Id, customer.Id, product.Id);
 
         await add.Should().ThrowAsync<BusinessRuleException>();
         await remove.Should().ThrowAsync<BusinessRuleException>();
@@ -199,10 +197,10 @@ public class CheckoutDiscountTests
     {
         var (product, customer) = await SeedAsync();
         var basket = await CreateBasketAsync(customer);
-        await _baskets.AddItemToBasketAsync(basket.Id, product.Id, 4);
+        await _baskets.AddItemToBasketAsync(basket.Id, customer.Id, product.Id, 4);
         product.Stock.Quantity.Should().Be(6);
 
-        await _baskets.RemoveItemFromBasketAsync(basket.Id, product.Id);
+        await _baskets.RemoveItemFromBasketAsync(basket.Id, customer.Id, product.Id);
 
         product.Stock.Quantity.Should().Be(10);
         basket.Items.Should().BeEmpty();
@@ -214,7 +212,7 @@ public class CheckoutDiscountTests
         var (product, customer) = await SeedAsync();
         var basket = await CreateBasketAsync(customer);
 
-        var act = () => _baskets.AddItemToBasketAsync(basket.Id, product.Id, 11);
+        var act = () => _baskets.AddItemToBasketAsync(basket.Id, customer.Id, product.Id, 11);
 
         await act.Should().ThrowAsync<BusinessRuleException>();
         product.Stock.Quantity.Should().Be(10);
@@ -223,7 +221,8 @@ public class CheckoutDiscountTests
     private async Task<(Product, Customer)> SeedAsync()
     {
         await _products.CreateProductAsync("picture", "Product", "Description", 100m, 10);
-        await _customers.CreateCustomerAsync("Test");
+        _db.Customers.Add(new Customer("Test"));
+        await _db.SaveChangesAsync();
         return (await _db.Products.SingleAsync(), await _db.Customers.SingleAsync());
     }
 
@@ -236,7 +235,7 @@ public class CheckoutDiscountTests
     private async Task<Basket> BuyAsync(Product product, Customer customer, int quantity)
     {
         var basket = await CreateBasketAsync(customer);
-        await _baskets.AddItemToBasketAsync(basket.Id, product.Id, quantity);
+        await _baskets.AddItemToBasketAsync(basket.Id, customer.Id, product.Id, quantity);
         await _checkout.CheckoutAsync(basket.Id, customer.Id);
         return basket;
     }

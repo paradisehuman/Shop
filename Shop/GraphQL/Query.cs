@@ -1,7 +1,9 @@
+using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Shop.Application.Contracts;
 using Shop.Domain.Exceptions;
 using Shop.Infrastructure.DataAccess;
+using Shop.Infrastructure.Identity;
 
 namespace Shop.GraphQL;
 
@@ -22,16 +24,33 @@ public class Query
         await dbContext.Products.Where(p => p.Id == id).Select(ProductView.Projection)
             .FirstOrDefaultAsync(cancellationToken) ?? throw new NotFoundException("Product not found.");
 
-    public BasketView? GetBasket(Guid id, IBasketService basketService) =>
-        BasketView.From(basketService.GetBasket(id) ?? throw new NotFoundException("Basket not found."));
+    [GraphQLDescription("The signed-in customer, or null.")]
+    public async Task<AccountView?> GetMeAsync(ClaimsPrincipal user, ShopDbContext dbContext, CancellationToken cancellationToken)
+    {
+        if (!user.IsSignedIn()) return null;
 
-    public async Task<OrderView?> GetOrderAsync(Guid id, IOrderService orderService) =>
-        OrderView.From(await orderService.GetOrderAsync(id));
+        var customerId = user.GetCustomerId();
+        return await dbContext.Users.Where(a => a.CustomerId == customerId)
+            .Select(a => new AccountView(a.Customer.FirstName, a.Email!))
+            .FirstOrDefaultAsync(cancellationToken);
+    }
 
-    public async Task<IEnumerable<OrderView>?> GetOrdersAsync(Guid customerId, IOrderService orderService) =>
-        (await orderService.GetCustomerOrdersAsync(customerId)).Select(OrderView.From);
+    // The fields below belong to the signed-in customer. Without one, GetCustomerId gives the error NOT_SIGNED_IN.
+
+    public BasketView? GetBasket(Guid id, ClaimsPrincipal user, IBasketService basketService) =>
+        BasketView.From(basketService.GetBasket(id, user.GetCustomerId()));
+
+    [GraphQLDescription("The basket the customer is filling, if there is one.")]
+    public BasketView? GetOpenBasket(ClaimsPrincipal user, IBasketService basketService) =>
+        basketService.GetOpenBasket(user.GetCustomerId()) is { } basket ? BasketView.From(basket) : null;
+
+    public async Task<OrderView?> GetOrderAsync(Guid id, ClaimsPrincipal user, IOrderService orderService) =>
+        OrderView.From(await orderService.GetOrderAsync(id, user.GetCustomerId()));
+
+    public async Task<IEnumerable<OrderView>?> GetOrdersAsync(ClaimsPrincipal user, IOrderService orderService) =>
+        (await orderService.GetCustomerOrdersAsync(user.GetCustomerId())).Select(OrderView.From);
 
     [GraphQLDescription("The discount the customer's next checkout will use, if there is one.")]
-    public DiscountView? GetActiveDiscount(Guid customerId, IDiscountService discountService) =>
-        discountService.GetActiveDiscount(customerId) is { } discount ? DiscountView.From(discount) : null;
+    public DiscountView? GetActiveDiscount(ClaimsPrincipal user, IDiscountService discountService) =>
+        discountService.GetActiveDiscount(user.GetCustomerId()) is { } discount ? DiscountView.From(discount) : null;
 }
