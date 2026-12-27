@@ -1,4 +1,5 @@
 import { Link, useLocation } from 'react-router'
+import { dateTime } from '../dates'
 import { money } from '../money'
 import { useDiscount, useOrders } from '../shop'
 import { LoadError, Loading } from '../ui'
@@ -34,9 +35,14 @@ export function OrdersPage() {
             const fullPrice = order.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
             return (
               <li key={order.id} className="receipt">
-                <h2>
-                  Order <code>{order.id.slice(0, 8)}</code>
-                </h2>
+                <div>
+                  <h2>
+                    Order <code>{order.id.slice(0, 8)}</code>
+                  </h2>
+                  <time className="muted" dateTime={order.createdAt}>
+                    {dateTime(order.createdAt)}
+                  </time>
+                </div>
                 <dl>
                   {order.items.map((item) => (
                     <div key={item.productId}>

@@ -55,6 +55,7 @@ type Discount {
 type Order {
   id: UUID!
   customerId: UUID!
+  createdAt: DateTime!
   totalPrice: Decimal!
   items: [OrderItem!]!
 }
@@ -109,6 +110,10 @@ enum BasketStatus {
   ACTIVE
   COMPLETED
 }
+
+"The `DateTime` scalar type represents a date and time with time zone offset information."
+scalar DateTime
+  @specifiedBy(url: "https://scalars.graphql.org/chillicream/date-time.html")
 
 "The `Decimal` scalar type represents a decimal floating-point number with high precision."
 scalar Decimal
