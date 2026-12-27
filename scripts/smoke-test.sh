@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Buys through the running Docker stack and checks prices, stock, orders, errors, simultaneous requests and events.
+# Buys through the running Docker stack and checks sign-in, prices, stock, orders, errors, simultaneous requests and events.
 # It stops RabbitMQ for a moment to check that no event is lost.
 # Start the stack first: docker compose up --build -d
 # For the stack in infra/, set the prefix of its containers: CONTAINER_PREFIX=shop-tf- ./scripts/smoke-test.sh
@@ -10,6 +10,7 @@ base="http://localhost:${SHOP_PORT:-8080}"
 web="http://localhost:${WEB_PORT:-3000}"
 tag="smoke-$(date +%s)-$$"
 unknown="11111111-1111-1111-1111-111111111111"
+password=$(openssl rand -hex 16)
 
 # Prints the container of a service, for the docker commands below.
 container() {
@@ -17,10 +18,22 @@ container() {
 }
 api_logs() { docker logs "$(container api)" 2>&1; }
 
-call() { curl -fsS -m 20 "$@"; }
+# One cookie file per customer. $who is the one who sends the requests, and a visitor has no cookie.
+cookies=$(mktemp -d)
+trap 'rm -r "$cookies"' EXIT
+touch "$cookies/visitor"
+who=visitor
+
+call() { curl -fsS -m 20 -b "$cookies/$who" "$@"; }
 send() { call -X "$1" -H 'Content-Type: application/json' -d "$3" "$base$2"; }
 new_id() { send POST "$1" "$2" | sed -E 's/.*"id":"([^"]+)".*/\1/'; }
-status() { curl -s -m 20 -o /dev/null -w '%{http_code}' "$@"; }
+status() { curl -s -m 20 -b "$cookies/$who" -o /dev/null -w '%{http_code}' "$@"; }
+# Arguments: the customer's name here, path, JSON body. Prints the answer and keeps the cookie.
+account() { call -c "$cookies/$1" -X POST -H 'Content-Type: application/json' -d "$3" "$base/api/Account/$2"; }
+register() {
+  account "$1" register "{\"firstName\":\"$1\",\"email\":\"$1-$tag@example.com\",\"password\":\"$password\"}" |
+    sed -E 's/.*"id":"([^"]+)".*/\1/'
+}
 post_status() { status -X POST -H 'Content-Type: application/json' -d "$2" "$base$1"; }
 
 # Reads SQL Server directly, to check what is stored and not what the API says about it.
@@ -46,9 +59,9 @@ expect() {
 }
 
 buy() {
-  basket=$(new_id /api/Basket "{\"customerId\":\"$customer\"}")
+  basket=$(new_id /api/Basket '')
   send PUT /api/Basket "{\"basketId\":\"$basket\",\"productId\":\"$product\",\"quantity\":1}"
-  send POST /checkout "{\"basketId\":\"$basket\",\"customerId\":\"$customer\"}" >/dev/null
+  send POST /checkout "{\"basketId\":\"$basket\"}" >/dev/null
   total=$(call "$base/api/Basket/get-basket-total-price?basketId=$basket")
 }
 
@@ -80,18 +93,34 @@ expect "status for a page of the UI" "$(status "$web/basket")" 200
 expect "status for the API through the UI" "$(status "$web/backend/graphql?sdl")" 200
 
 product=$(new_id /api/Product "{\"picture\":\"p\",\"title\":\"$tag\",\"description\":\"d\",\"price\":100,\"stock\":10}")
-customer=$(new_id /api/Customer "{\"firstName\":\"$tag\"}")
+expect_post_status "status for a basket without a sign-in" /api/Basket '' 401
+expect "status for orders without a sign-in" "$(status "$base/api/Order")" 401
+
+customer=$(register shopper)
+who=shopper
 
 buy; expect "first purchase total" "$total" 100
 buy; expect "second purchase total (5% off)" "$total" 95
 expect "remaining stock" "$(query "SELECT Stock FROM Products WHERE Id='$product'")" 8
 expect "stock shown by GraphQL" "$(graphql_product_stock "$product")" 8
-expect "saved orders" "$(call "$base/api/Order?customerId=$customer" | grep -o '"totalPrice"' | wc -l | tr -d ' ')" 2
+expect "saved orders" "$(call "$base/api/Order" | grep -o '"totalPrice"' | wc -l | tr -d ' ')" 2
 
-expect_post_status "status for unknown basket" /checkout "{\"basketId\":\"$unknown\",\"customerId\":\"$customer\"}" 404
+order=$(call "$base/api/Order" | sed -E 's/^\[\{"id":"([^"]+)".*/\1/')
+expect "status for the customer's own order" "$(status "$base/api/Order/$order")" 200
+racer=$(register racer)
+who=racer
+expect "status for someone else's order" "$(status "$base/api/Order/$order")" 404
+expect_post_status "status for buying someone else's basket" /checkout "{\"basketId\":\"$basket\"}" 404
+
+account phone login "{\"email\":\"shopper-$tag@example.com\",\"password\":\"$password\"}"
+who=phone
+expect "status for the order after signing in on another device" "$(status "$base/api/Order/$order")" 200
+expect_post_status "status for a wrong password" /api/Account/login "{\"email\":\"shopper-$tag@example.com\",\"password\":\"wrong\"}" 400
+who=shopper
+
+expect_post_status "status for unknown basket" /checkout "{\"basketId\":\"$unknown\"}" 404
 expect "status for unknown order" "$(status "$base/api/Order/$unknown")" 404
-expect_post_status "status for basket of unknown customer" /api/Basket "{\"customerId\":\"$unknown\"}" 404
-expect_post_status "status for buying a basket twice" /checkout "{\"basketId\":\"$basket\",\"customerId\":\"$customer\"}" 400
+expect_post_status "status for buying a basket twice" /checkout "{\"basketId\":\"$basket\"}" 400
 expect_post_status "status for negative price" /api/Product '{"picture":"p","title":"t","description":"d","price":-1,"stock":1}' 400
 expect_post_status "status for missing price" /api/Product '{"picture":"p","title":"t","description":"d","stock":1}' 400
 expect_event "event was consumed" 15
@@ -111,10 +140,10 @@ count_parallel_successes() {
 }
 
 last=$(new_id /api/Product "{\"picture\":\"p\",\"title\":\"last-$tag\",\"description\":\"d\",\"price\":100,\"stock\":1}")
-racer=$(new_id /api/Customer "{\"firstName\":\"racer\"}")
+who=racer
 adds=()
 for _ in $(seq 15); do
-  basket=$(new_id /api/Basket "{\"customerId\":\"$racer\"}")
+  basket=$(new_id /api/Basket '')
   adds+=("{\"basketId\":\"$basket\",\"productId\":\"$last\",\"quantity\":1}")
 done
 winners=$(count_parallel_successes PUT /api/Basket "${adds[@]}")
@@ -123,12 +152,13 @@ expect "stock of the last item" "$(query "SELECT Stock FROM Products WHERE Id='$
 
 basket=$(query "SELECT BasketId FROM BasketItem WHERE ProductId='$last'")
 checkouts=()
-for _ in $(seq 15); do checkouts+=("{\"basketId\":\"$basket\",\"customerId\":\"$racer\"}"); done
+for _ in $(seq 15); do checkouts+=("{\"basketId\":\"$basket\"}"); done
 winners=$(count_parallel_successes POST /checkout "${checkouts[@]}")
 expect "successful checkouts of one basket, of 15 at once" "$winners" 1
 expect "orders from those checkouts" "$(query "SELECT COUNT(*) FROM Orders WHERE CustomerId='$racer'")" 1
 
-trap 'docker start "$(container rabbitmq)" >/dev/null 2>&1' EXIT
+who=shopper
+trap 'rm -r "$cookies"; docker start "$(container rabbitmq)" >/dev/null 2>&1' EXIT
 docker stop "$(container rabbitmq)" >/dev/null
 buy; expect "purchase total while RabbitMQ is down" "$total" 95
 # Copy the waiting events, so each one is really delivered twice.

@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Shop.Controllers;
 
@@ -16,39 +18,79 @@ public class ApiCollection : ICollectionFixture<ShopApiFactory>
 [Collection(ApiCollection.Name)]
 public abstract class ApiTestBase(ShopApiFactory factory)
 {
+    protected const string Password = "correct horse";
+
     protected ShopApiFactory Factory { get; } = factory;
+    /// <summary>A visitor who is not signed in.</summary>
     protected HttpClient Client { get; } = factory.CreateClient();
 
     protected async Task<Guid> CreateProductAsync(decimal price, int stock, string title = "Product") =>
-        await CreateAsync("/api/Product", new CreateProductRequest("picture", title, "Description", price, stock));
+        await CreateAsync(Client, "/api/Product", new CreateProductRequest("picture", title, "Description", price, stock));
 
-    protected async Task<Guid> CreateCustomerAsync() =>
-        await CreateAsync("/api/Customer", new CreateCustomerRequest("Test"));
-
-    protected async Task<Guid> CreateBasketAsync(Guid customer) =>
-        await CreateAsync("/api/Basket", new CreateBasketRequest(customer));
-
-    protected async Task<Guid> CreateAsync<TRequest>(string path, TRequest request)
+    /// <summary>A new customer who is signed in: the client keeps their cookie.</summary>
+    protected async Task<HttpClient> CreateCustomerAsync()
     {
-        var response = await Client.PostAsJsonAsync(path, request);
+        var customer = Factory.CreateClient();
+        (await RegisterAsync(customer, NewEmail())).StatusCode.Should().Be(HttpStatusCode.OK);
+        return customer;
+    }
+
+    protected static string NewEmail() => $"{Guid.NewGuid():N}@example.com";
+
+    protected static Task<HttpResponseMessage> RegisterAsync(HttpClient client, string email,
+        string password = Password, string firstName = "Test") =>
+        client.PostAsJsonAsync("/api/Account/register", new RegisterRequest(firstName, email, password));
+
+    protected static async Task<Guid> CreateBasketAsync(HttpClient customer) =>
+        await CreateAsync<object?>(customer, "/api/Basket", null);
+
+    private static async Task<Guid> CreateAsync<TRequest>(HttpClient client, string path, TRequest request)
+    {
+        var response = await client.PostAsJsonAsync(path, request);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         return (await response.Content.ReadFromJsonAsync<CreatedIdResponse>())!.Id;
     }
 
-    protected Task<HttpResponseMessage> AddItemAsync(Guid basket, Guid product, int quantity) =>
-        Client.PutAsJsonAsync("/api/Basket", new AddBasketItemRequest(basket, product, quantity));
+    protected static Task<HttpResponseMessage> AddItemAsync(HttpClient customer, Guid basket, Guid product, int quantity) =>
+        customer.PutAsJsonAsync("/api/Basket", new AddBasketItemRequest(basket, product, quantity));
 
-    protected Task<HttpResponseMessage> CheckoutAsync(Guid basket, Guid customer) =>
-        Client.PostAsJsonAsync("/checkout", new CheckoutRequest(basket, customer));
+    protected static Task<HttpResponseMessage> CheckoutAsync(HttpClient customer, Guid basket) =>
+        customer.PostAsJsonAsync("/checkout", new CheckoutRequest(basket));
 
-    protected async Task<Guid> BuyAsync(Guid customer, Guid product, int quantity)
+    protected static async Task<Guid> BuyAsync(HttpClient customer, Guid product, int quantity)
     {
         var basket = await CreateBasketAsync(customer);
-        (await AddItemAsync(basket, product, quantity)).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await CheckoutAsync(basket, customer)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await AddItemAsync(customer, basket, product, quantity)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await CheckoutAsync(customer, basket)).StatusCode.Should().Be(HttpStatusCode.OK);
         return basket;
     }
 
     protected Task<int> StockAsync(Guid product) =>
         Factory.QueryAsync(db => db.Products.Where(p => p.Id == product).Select(p => p.Stock.Quantity).SingleAsync());
+
+    protected static async Task ExpectErrorAsync(HttpResponseMessage response, int status, string detail)
+    {
+        ((int)response.StatusCode).Should().Be(status);
+        response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
+        (await response.Content.ReadFromJsonAsync<ProblemDetails>())!.Detail.Should().Be(detail);
+    }
+
+    protected static async Task<JsonElement> QueryAsync(HttpClient client, string query)
+    {
+        var result = await SendAsync(client, query);
+        result.TryGetProperty("errors", out var errors).Should().BeFalse($"the query should succeed, but got {errors}");
+        return result.GetProperty("data");
+    }
+
+    protected static async Task<JsonElement> QueryErrorAsync(HttpClient client, string query)
+    {
+        var result = await SendAsync(client, query);
+        return result.GetProperty("errors").EnumerateArray().Should().ContainSingle().Subject;
+    }
+
+    protected static async Task<JsonElement> SendAsync(HttpClient client, string query)
+    {
+        var response = await client.PostAsJsonAsync("/graphql", new { query });
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
 }

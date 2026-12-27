@@ -22,11 +22,20 @@ type Query {
     )
     @cost(weight: "10")
   product(id: UUID!): Product @cost(weight: "10")
+  "The signed-in customer, or null."
+  me: Account @cost(weight: "10")
   basket(id: UUID!): Basket
+  "The basket the customer is filling, if there is one."
+  openBasket: Basket
   order(id: UUID!): Order @cost(weight: "10")
-  orders(customerId: UUID!): [Order!] @cost(weight: "10")
+  orders: [Order!] @cost(weight: "10")
   "The discount the customer's next checkout will use, if there is one."
-  activeDiscount(customerId: UUID!): Discount
+  activeDiscount: Discount
+}
+
+type Account {
+  firstName: String!
+  email: String!
 }
 
 type Basket {

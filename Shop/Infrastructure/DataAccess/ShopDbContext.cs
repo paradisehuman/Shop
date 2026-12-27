@@ -1,13 +1,16 @@
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Shop.Domain.Contracts;
 using Shop.Domain.Entities;
 using Shop.Domain.Events;
+using Shop.Infrastructure.Identity;
 using Shop.Infrastructure.Inbox;
 using Shop.Infrastructure.Outbox;
 
 namespace Shop.Infrastructure.DataAccess;
 
-public class ShopDbContext : DbContext
+public class ShopDbContext : IdentityUserContext<Account, Guid>, IDataProtectionKeyContext
 {
     public DbSet<Product> Products { get; set; }
     public DbSet<Basket> Baskets { get; set; }
@@ -16,6 +19,8 @@ public class ShopDbContext : DbContext
     public DbSet<Order> Orders { get; set; }
     public DbSet<OutboxMessage> OutboxMessages { get; set; }
     public DbSet<InboxMessage> InboxMessages { get; set; }
+    /// <summary>These protect the sign-in cookies. In the database, they survive a new API container.</summary>
+    public DbSet<DataProtectionKey> DataProtectionKeys { get; set; }
 
     public ShopDbContext(DbContextOptions<ShopDbContext> options)
         : base(options)
@@ -47,6 +52,13 @@ public class ShopDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        base.OnModelCreating(modelBuilder); // the account tables
+
+        modelBuilder.Entity<Account>()
+            .HasOne(a => a.Customer)
+            .WithOne()
+            .HasForeignKey<Account>(a => a.CustomerId);
+
         modelBuilder.Entity<OutboxMessage>().Property(m => m.Type).HasMaxLength(200);
 
         modelBuilder.Entity<InboxMessage>().HasKey(m => new { m.EventId, m.Consumer });

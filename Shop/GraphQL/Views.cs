@@ -6,6 +6,9 @@ namespace Shop.GraphQL;
 
 // What GraphQL clients see. Entities are not exposed, so domain events and other internals stay out of the schema.
 
+[GraphQLName("Account")]
+public record AccountView(string FirstName, string Email);
+
 [GraphQLName("Product")]
 public record ProductView(Guid Id, string Title, string Description, string Picture, decimal Price, int Stock)
 {

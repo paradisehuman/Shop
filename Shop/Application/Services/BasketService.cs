@@ -23,10 +23,9 @@ public class BasketService(
         return basket.Id;
     }
 
-    public async Task AddItemToBasketAsync(Guid basketId, Guid productId, int quantity)
+    public async Task AddItemToBasketAsync(Guid basketId, Guid customerId, Guid productId, int quantity)
     {
-        var basket = basketRepository.GetById(basketId);
-        if (basket == null) throw new NotFoundException("Basket not found.");
+        var basket = GetBasket(basketId, customerId);
 
         var product = productService.GetById(productId);
         if (product == null) throw new NotFoundException("Product not found.");
@@ -49,11 +48,9 @@ public class BasketService(
         await basketRepository.SaveAsync(basket);
     }
 
-    public async Task RemoveItemFromBasketAsync(Guid basketId, Guid productId)
+    public async Task RemoveItemFromBasketAsync(Guid basketId, Guid customerId, Guid productId)
     {
-        var basket = basketRepository.GetById(basketId);
-        if (basket == null) throw new NotFoundException("Basket not found.");
-        
+        var basket = GetBasket(basketId, customerId);
         var item = basket.Items.FirstOrDefault(i => i.Product.Id == productId);
         if (item == null) throw new NotFoundException("Item not found in the basket.");
 
@@ -63,21 +60,14 @@ public class BasketService(
         await basketRepository.SaveAsync(basket);
     }
 
-    public void ReserveItems(Guid basketId)
+    public void ReserveItems(Guid basketId, Guid customerId)
     {
-        var basket = basketRepository.GetById(basketId);
-        if (basket == null) throw new NotFoundException("Basket not found.");
-
-        basket.ReserveItems();
+        GetBasket(basketId, customerId).ReserveItems();
     }
 
     public void ApplyDiscountToBasket(Guid basketId, Guid customerId)
     {
-        var basket = basketRepository.GetById(basketId);
-        if (basket == null)
-        {
-            throw new NotFoundException("Basket not found.");
-        }
+        var basket = GetBasket(basketId, customerId);
 
         var discount = discountRepository.GetActiveByCustomerId(customerId);
 
@@ -90,11 +80,7 @@ public class BasketService(
 
     public async Task CompletePurchase(Guid basketId, Guid customerId)
     {
-        var basket = basketRepository.GetById(basketId);
-        if (basket == null)
-        {
-            throw new NotFoundException("Basket not found.");
-        }
+        var basket = GetBasket(basketId, customerId);
 
         basket.CompletePurchase();
         discountService.ApplyDiscountForNextPurchase(customerId);
@@ -113,18 +99,24 @@ public class BasketService(
         await basketRepository.SaveAsync(basket);
     }
 
-    public Basket? GetBasket(Guid basketId)
-    {
-        return basketRepository.GetById(basketId);
-    }
-
-    public decimal GetBasketTotalPrice(Guid basketId)
+    public Basket GetBasket(Guid basketId, Guid customerId)
     {
         var basket = basketRepository.GetById(basketId);
-        if (basket == null)
-        {
-            throw new NotFoundException("Basket not found.");
-        }
+
+        // Someone else's basket looks like an unknown one, so an ID reveals nothing.
+        if (basket == null || basket.CustomerId != customerId) throw new NotFoundException("Basket not found.");
+
+        return basket;
+    }
+
+    public Basket? GetOpenBasket(Guid customerId)
+    {
+        return basketRepository.GetOpenByCustomerId(customerId);
+    }
+
+    public decimal GetBasketTotalPrice(Guid basketId, Guid customerId)
+    {
+        var basket = GetBasket(basketId, customerId);
 
         var finalPrice = basket.TotalPrice.Value;
         return finalPrice;

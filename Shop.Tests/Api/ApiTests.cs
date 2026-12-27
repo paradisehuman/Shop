@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using AwesomeAssertions;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Shop.Controllers;
 
@@ -18,16 +17,16 @@ public class ApiTests(ShopApiFactory factory) : ApiTestBase(factory)
         var first = await BuyAsync(customer, product, quantity: 1);
         await BuyAsync(customer, product, quantity: 2);
 
-        (await Client.GetFromJsonAsync<decimal>($"/api/Basket/get-basket-total-price?basketId={first}"))
+        (await customer.GetFromJsonAsync<decimal>($"/api/Basket/get-basket-total-price?basketId={first}"))
             .Should().Be(100m);
-        var orders = await Client.GetFromJsonAsync<List<OrderResponse>>($"/api/Order?customerId={customer}");
+        var orders = await customer.GetFromJsonAsync<List<OrderResponse>>("/api/Order");
         orders!.Select(o => o.TotalPrice).Should().Equal(190m, 100m);
 
         var order = orders!.Single(o => o.TotalPrice == 190m);
         order.Items.Should().ContainSingle().Which.Should().Be(new OrderItemResponse(product, "Product", 100m, 2));
         order.CreatedAt.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1));
         order.CreatedAt.Offset.Should().Be(TimeSpan.Zero);
-        (await Client.GetFromJsonAsync<OrderResponse>($"/api/Order/{order.Id}")).Should().BeEquivalentTo(order);
+        (await customer.GetFromJsonAsync<OrderResponse>($"/api/Order/{order.Id}")).Should().BeEquivalentTo(order);
         (await StockAsync(product)).Should().Be(7);
         (await Client.GetFromJsonAsync<decimal>("/api/Basket/get-all-discounted-prices"))
             .Should().BeGreaterThanOrEqualTo(10m);
@@ -37,11 +36,12 @@ public class ApiTests(ShopApiFactory factory) : ApiTestBase(factory)
     public async Task RemovingItem_Should_ReturnStock()
     {
         var product = await CreateProductAsync(price: 10m, stock: 5);
-        var basket = await CreateBasketAsync(await CreateCustomerAsync());
-        (await AddItemAsync(basket, product, 3)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var customer = await CreateCustomerAsync();
+        var basket = await CreateBasketAsync(customer);
+        (await AddItemAsync(customer, basket, product, 3)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await StockAsync(product)).Should().Be(2);
 
-        var response = await Client.DeleteAsync($"/api/Basket?basketId={basket}&productId={product}");
+        var response = await customer.DeleteAsync($"/api/Basket?basketId={basket}&productId={product}");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         (await StockAsync(product)).Should().Be(5);
@@ -54,12 +54,9 @@ public class ApiTests(ShopApiFactory factory) : ApiTestBase(factory)
         var customer = await CreateCustomerAsync();
         var basket = await CreateBasketAsync(customer);
 
-        await ExpectErrorAsync(await Client.GetAsync($"/api/Order/{unknown}"), 404, "Order not found.");
-        await ExpectErrorAsync(await Client.GetAsync($"/api/Order?customerId={unknown}"), 404, "Customer not found.");
-        await ExpectErrorAsync(await Client.PostAsJsonAsync("/api/Basket", new CreateBasketRequest(unknown)),
-            404, "Customer not found.");
-        await ExpectErrorAsync(await AddItemAsync(basket, unknown, 1), 404, "Product not found.");
-        await ExpectErrorAsync(await CheckoutAsync(unknown, customer), 404, "Basket not found.");
+        await ExpectErrorAsync(await customer.GetAsync($"/api/Order/{unknown}"), 404, "Order not found.");
+        await ExpectErrorAsync(await AddItemAsync(customer, basket, unknown, 1), 404, "Product not found.");
+        await ExpectErrorAsync(await CheckoutAsync(customer, unknown), 404, "Basket not found.");
     }
 
     [Fact]
@@ -69,12 +66,10 @@ public class ApiTests(ShopApiFactory factory) : ApiTestBase(factory)
         var customer = await CreateCustomerAsync();
         var basket = await CreateBasketAsync(customer);
 
-        await ExpectErrorAsync(await CheckoutAsync(basket, customer), 400,
+        await ExpectErrorAsync(await CheckoutAsync(customer, basket), 400,
             "Cannot check out an empty or completed basket.");
-        await ExpectErrorAsync(await CheckoutAsync(basket, Guid.NewGuid()), 400,
-            "The basket belongs to another customer.");
-        await ExpectErrorAsync(await AddItemAsync(basket, product, 2), 400, "Insufficient stock for product Product");
-        await ExpectErrorAsync(await AddItemAsync(basket, product, 0), 400, "Quantity must be greater than zero.");
+        await ExpectErrorAsync(await AddItemAsync(customer, basket, product, 2), 400, "Insufficient stock for product Product");
+        await ExpectErrorAsync(await AddItemAsync(customer, basket, product, 0), 400, "Quantity must be greater than zero.");
         await ExpectErrorAsync(
             await Client.PostAsJsonAsync("/api/Product", new CreateProductRequest("p", "t", "d", -1m, 1)),
             400, "Price cannot be negative.");
@@ -82,12 +77,14 @@ public class ApiTests(ShopApiFactory factory) : ApiTestBase(factory)
 
     [Theory]
     [InlineData("/api/Product", """{ "picture": "p", "title": "t", "description": "d", "stock": 1 }""")]
-    [InlineData("/api/Customer", "{}")]
-    [InlineData("/api/Basket", """{ "customerId": "not-an-id" }""")]
+    [InlineData("/api/Account/register", "{}")]
+    [InlineData("/checkout", """{ "basketId": "not-an-id" }""")]
     [InlineData("/checkout", "not json")]
     public async Task InvalidBody_Should_Return400(string path, string body)
     {
-        var response = await Client.PostAsync(path, new StringContent(body, null, "application/json"));
+        var customer = await CreateCustomerAsync();
+
+        var response = await customer.PostAsync(path, new StringContent(body, null, "application/json"));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
@@ -100,7 +97,7 @@ public class ApiTests(ShopApiFactory factory) : ApiTestBase(factory)
         var baskets = new List<Guid>();
         for (var i = 0; i < 15; i++) baskets.Add(await CreateBasketAsync(customer));
 
-        var responses = await Task.WhenAll(baskets.Select(basket => AddItemAsync(basket, product, 1)));
+        var responses = await Task.WhenAll(baskets.Select(basket => AddItemAsync(customer, basket, product, 1)));
 
         // The others find the stock empty (400) or lose the race (409), depending on timing.
         responses.Count(r => r.StatusCode == HttpStatusCode.OK).Should().Be(1);
@@ -126,12 +123,5 @@ public class ApiTests(ShopApiFactory factory) : ApiTestBase(factory)
         }
 
         handled.Should().BeGreaterThan(before);
-    }
-
-    private static async Task ExpectErrorAsync(HttpResponseMessage response, int status, string detail)
-    {
-        ((int)response.StatusCode).Should().Be(status);
-        response.Content.Headers.ContentType!.MediaType.Should().Be("application/problem+json");
-        (await response.Content.ReadFromJsonAsync<ProblemDetails>())!.Detail.Should().Be(detail);
     }
 }

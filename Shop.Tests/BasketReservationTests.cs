@@ -78,7 +78,7 @@ public class BasketReservationTests
         var product = await CreateProductAsync("Lamp", 10);
         var basket = await CreateBasketAsync();
         var before = DateTimeOffset.UtcNow;
-        await _baskets.AddItemToBasketAsync(basket, product, 4);
+        await _baskets.AddItemToBasketAsync(basket, _customer, product, 4);
 
         await _baskets.ReleaseInactiveBasketAsync(basket, before);
 
@@ -105,11 +105,11 @@ public class BasketReservationTests
         var created = (await LoadAsync(basket)).LastChangedAt;
         created.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1));
 
-        await _baskets.AddItemToBasketAsync(basket, product, 1);
+        await _baskets.AddItemToBasketAsync(basket, _customer, product, 1);
         var added = (await LoadAsync(basket)).LastChangedAt;
-        await _baskets.AddItemToBasketAsync(basket, product, 1);
+        await _baskets.AddItemToBasketAsync(basket, _customer, product, 1);
         var addedAgain = (await LoadAsync(basket)).LastChangedAt;
-        await _baskets.RemoveItemFromBasketAsync(basket, product);
+        await _baskets.RemoveItemFromBasketAsync(basket, _customer, product);
         var removed = (await LoadAsync(basket)).LastChangedAt;
 
         new[] { created, added, addedAgain, removed }.Should().BeInAscendingOrder().And.OnlyHaveUniqueItems();
@@ -170,7 +170,7 @@ public class BasketReservationTests
         var product = await CreateProductAsync("Lamp", 10);
         var basket = await CreateReleasedBasketAsync((product, 4));
 
-        await _baskets.RemoveItemFromBasketAsync(basket, product);
+        await _baskets.RemoveItemFromBasketAsync(basket, _customer, product);
 
         (await StockAsync(product)).Should().Be(10);
         (await LoadAsync(basket)).Items.Should().BeEmpty();
@@ -183,7 +183,7 @@ public class BasketReservationTests
         var mug = await CreateProductAsync("Mug", 10);
         var basket = await CreateReleasedBasketAsync((lamp, 2), (mug, 3));
 
-        await _baskets.AddItemToBasketAsync(basket, lamp, 1);
+        await _baskets.AddItemToBasketAsync(basket, _customer, lamp, 1);
 
         (await StockAsync(lamp)).Should().Be(7);
         (await StockAsync(mug)).Should().Be(10);
@@ -201,7 +201,7 @@ public class BasketReservationTests
         var product = await CreateProductAsync("Lamp", 10);
         var basket = await CreateReleasedBasketAsync((product, 2));
 
-        var act = () => _baskets.AddItemToBasketAsync(basket, product, quantity);
+        var act = () => _baskets.AddItemToBasketAsync(basket, _customer, product, quantity);
 
         await act.Should().ThrowAsync<BusinessRuleException>();
         (await StockAsync(product)).Should().Be(10);
@@ -215,7 +215,7 @@ public class BasketReservationTests
         var product = await CreateProductAsync("Lamp", 2);
         var basket = await CreateReleasedBasketAsync((product, 2));
 
-        var act = () => _baskets.AddItemToBasketAsync(basket, product, 1);
+        var act = () => _baskets.AddItemToBasketAsync(basket, _customer, product, 1);
 
         (await act.Should().ThrowAsync<BusinessRuleException>()).Which.Message.Should()
             .Be("Insufficient stock for product Lamp: 2 left, and the basket already has 2.");
@@ -227,7 +227,7 @@ public class BasketReservationTests
     private async Task<Guid> CreateBasketAsync(params (Guid Product, int Quantity)[] items)
     {
         var basket = await _baskets.CreateBasketAsync(_customer);
-        foreach (var (product, quantity) in items) await _baskets.AddItemToBasketAsync(basket, product, quantity);
+        foreach (var (product, quantity) in items) await _baskets.AddItemToBasketAsync(basket, _customer, product, quantity);
         return basket;
     }
 

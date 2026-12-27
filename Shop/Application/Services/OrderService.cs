@@ -25,9 +25,12 @@ public class OrderService(IOrderRepository orderRepository, ICustomerRepository 
         orderRepository.Add(order);
     }
 
-    public async Task<Order> GetOrderAsync(Guid id)
+    public async Task<Order> GetOrderAsync(Guid id, Guid customerId)
     {
-        return await orderRepository.GetByIdAsync(id) ?? throw new NotFoundException("Order not found.");
+        var order = await orderRepository.GetByIdAsync(id);
+        if (order == null || order.CustomerId != customerId) throw new NotFoundException("Order not found.");
+
+        return order;
     }
 
     public async Task<List<Order>> GetCustomerOrdersAsync(Guid customerId)

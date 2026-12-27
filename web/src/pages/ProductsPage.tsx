@@ -1,12 +1,25 @@
+import { useLocation, useNavigate } from 'react-router'
 import { money } from '../money'
-import { useAddSampleProducts, useAddToBasket, useProducts } from '../shop'
+import { type ChosenProduct, isNotSignedIn, useAddSampleProducts, useAddToBasket, useMe, useProducts } from '../shop'
 import { ChangeError, LoadError, Loading, ProductPicture } from '../ui'
 
 export function ProductsPage() {
   const { data, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } = useProducts()
+  const { data: me } = useMe()
   const add = useAddToBasket()
+  const navigate = useNavigate()
+  // What happened to the item that was chosen before signing in. The next item replaces it.
+  const { state } = useLocation()
+  const signedIn = add.isIdle ? state : null
   const products = data?.pages.flatMap((page) => page.products) ?? []
-  const added = add.isSuccess && products.find((product) => product.id === add.variables)
+  const added = add.isSuccess ? add.variables.title : signedIn?.added
+
+  function addToBasket({ id, title }: ChosenProduct) {
+    const product = { id, title }
+    const askToSignIn = () => navigate('/sign-in', { state: { product } })
+    if (me === null) askToSignIn()
+    else add.mutate(product, { onError: (error) => isNotSignedIn(error) && askToSignIn() })
+  }
 
   return (
     <>
@@ -33,9 +46,9 @@ export function ProductsPage() {
                 type="button"
                 aria-label={`Add ${product.title} to basket`}
                 disabled={add.isPending || product.stock === 0}
-                onClick={() => add.mutate(product.id)}
+                onClick={() => addToBasket(product)}
               >
-                {add.isPending && add.variables === product.id ? 'Adding…' : 'Add to basket'}
+                {add.isPending && add.variables.id === product.id ? 'Adding…' : 'Add to basket'}
               </button>
             </li>
           ))}
@@ -47,12 +60,12 @@ export function ProductsPage() {
         </button>
       )}
       <div className="toast">
-        <ChangeError error={add.error} />
+        <ChangeError error={add.error ?? (signedIn?.notAdded ? new Error(signedIn.notAdded) : null)} />
         <div role="status">
           {added && (
             // The key restarts the fade when another item is added.
             <p key={add.submittedAt} className="notice fades">
-              {added.title} is in your basket.
+              {added} is in your basket.
             </p>
           )}
         </div>

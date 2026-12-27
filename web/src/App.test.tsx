@@ -2,16 +2,20 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { App } from './App'
-import { getId, setId } from './session'
 
 const lamp = { id: 'lamp', title: 'Lamp', description: 'Bright', picture: 'lamp.svg', price: 100, stock: 2 }
+
+const sara = { firstName: 'Sara', email: 'sara@example.com', password: 'correct horse' }
+const omar = { firstName: 'Omar', email: 'omar@example.com', password: 'battery staple' }
 
 /** A small stand-in for the API. The real one is covered by Shop.Tests and the smoke test. */
 class FakeApi {
   products = [{ ...lamp }]
-  customers: string[] = []
-  baskets: Record<string, { customerId: string; quantity: number; status: string; isReserved: boolean }> = {}
-  orders: { id: string; customerId: string; createdAt: string; quantity: number; totalPrice: number }[] = []
+  accounts = [sara, omar]
+  /** The email of the signed-in customer. The browser keeps this in a cookie. */
+  signedIn: string | null = sara.email
+  baskets: Record<string, { owner: string; quantity: number; status: string; isReserved: boolean }> = {}
+  orders: { id: string; owner: string; createdAt: string; quantity: number; totalPrice: number }[] = []
   /** Answers the next change with this error. */
   failNext: { status: number; detail: string } | null = null
   down = false
@@ -20,7 +24,7 @@ class FakeApi {
     if (this.down) throw new TypeError('Failed to fetch')
     const { pathname, searchParams } = new URL(url, 'http://shop.test')
     const body = json && JSON.parse(json)
-    if (pathname === '/backend/graphql') return Response.json(this.query(body.query, body.variables))
+    if (pathname === '/backend/graphql') return Response.json(this.query(body.query))
     if (this.failNext) {
       const { status, detail } = this.failNext
       this.failNext = null
@@ -29,12 +33,8 @@ class FakeApi {
     return this.change(`${method} ${pathname}`, body, searchParams)
   }
 
-  private query(query: string, variables: Record<string, string>) {
+  private query(query: string) {
     const name = /query (\w+)/.exec(query)![1]
-    const notFound = (field: string) => ({
-      errors: [{ message: 'Not found.', extensions: { code: 'NOT_FOUND' } }],
-      data: { [field]: null },
-    })
     const items = (quantity: number, isReserved = true) =>
       quantity
         ? [{ quantity, unitPrice: 100, isReserved, product: this.products[0], productId: lamp.id, productTitle: lamp.title }]
@@ -43,31 +43,45 @@ class FakeApi {
     if (name === 'Products') {
       return { data: { products: { nodes: this.products, pageInfo: { hasNextPage: false, endCursor: null } } } }
     }
-    if (name === 'Basket') {
-      const basket = this.baskets[variables.id]
-      if (!basket) return notFound('basket')
-      return { data: { basket: { ...basket, totalPrice: basket.quantity * 100, items: items(basket.quantity, basket.isReserved) } } }
+    if (name === 'Me') {
+      return { data: { me: this.accounts.find((account) => account.email === this.signedIn) ?? null } }
     }
-    const mine = this.orders.filter((order) => order.customerId === variables.customerId)
+    if (!this.signedIn) {
+      return { errors: [{ message: 'Please sign in first.', extensions: { code: 'NOT_SIGNED_IN' } }], data: {} }
+    }
+    if (name === 'OpenBasket' || name === 'OpenBasketId') {
+      const open = Object.entries(this.baskets).find(([, b]) => b.owner === this.signedIn && b.status === 'ACTIVE')
+      if (!open) return { data: { openBasket: null } }
+      const [id, basket] = open
+      return { data: { openBasket: { id, totalPrice: basket.quantity * 100, items: items(basket.quantity, basket.isReserved) } } }
+    }
+    const mine = this.orders.filter((order) => order.owner === this.signedIn)
     if (name === 'ActiveDiscount') {
       return { data: { activeDiscount: mine.length ? { title: '5% off next purchase', value: 0.05 } : null } }
     }
-    if (!this.customers.includes(variables.customerId)) return notFound('orders')
     // The newest first, like the API.
     return { data: { orders: mine.reverse().map((order) => ({ ...order, items: items(order.quantity) })) } }
   }
 
   private change(request: string, body: Record<string, string>, params: URLSearchParams) {
+    if (!this.signedIn && !/Account|Product/.test(request)) return new Response(null, { status: 401 })
     switch (request) {
-      case 'POST /backend/api/Customer':
-        this.customers.push(`customer-${this.customers.length}`)
-        return Response.json({ id: this.customers.at(-1) })
-      case 'POST /backend/api/Basket': {
-        if (!this.customers.includes(body.customerId)) {
-          return Response.json({ detail: 'Customer not found.' }, { status: 404 })
+      case 'POST /backend/api/Account/register':
+        this.accounts.push(body as typeof sara)
+        this.signedIn = body.email
+        return Response.json({ id: body.email })
+      case 'POST /backend/api/Account/login':
+        if (!this.accounts.some((account) => account.email === body.email && account.password === body.password)) {
+          return Response.json({ detail: 'Wrong email or password.' }, { status: 400 })
         }
+        this.signedIn = body.email
+        return new Response()
+      case 'POST /backend/api/Account/logout':
+        this.signedIn = null
+        return new Response()
+      case 'POST /backend/api/Basket': {
         const id = `basket-${Object.keys(this.baskets).length}`
-        this.baskets[id] = { customerId: body.customerId, quantity: 0, status: 'ACTIVE', isReserved: true }
+        this.baskets[id] = { owner: this.signedIn!, quantity: 0, status: 'ACTIVE', isReserved: true }
         return Response.json({ id })
       }
       case 'PUT /backend/api/Basket':
@@ -82,7 +96,7 @@ class FakeApi {
       }
       case 'POST /backend/checkout': {
         const basket = this.baskets[body.basketId]
-        const discount = this.orders.some((order) => order.customerId === basket.customerId) ? 0.95 : 1
+        const discount = this.orders.some((order) => order.owner === basket.owner) ? 0.95 : 1
         basket.status = 'COMPLETED'
         const n = this.orders.length
         this.orders.push({
@@ -142,7 +156,6 @@ test('the second purchase shows its discount before and after paying', async () 
   await waitFor(() => expect(screen.getAllByText('Total').map((total) => total.nextSibling?.textContent)).toEqual(['$95.00', '$100.00']))
   const dates = screen.getAllByText(/^Dec 2\d, 2026/)
   expect(dates.map((date) => date.getAttribute('datetime'))).toEqual(['2026-12-21T12:00:00Z', '2026-12-20T12:00:00Z'])
-  expect(getId('basketId')).toBeNull()
 })
 
 test('stock goes down when an item is added and comes back when it is removed', async () => {
@@ -163,11 +176,8 @@ test('stock goes down when an item is added and comes back when it is removed', 
 
 /** A basket with two lamps whose customer stayed away for too long. */
 function abandonBasket(stock: number) {
-  api.customers = ['customer-0']
-  api.baskets['basket-0'] = { customerId: 'customer-0', quantity: 2, status: 'ACTIVE', isReserved: false }
+  api.baskets['basket-0'] = { owner: sara.email, quantity: 2, status: 'ACTIVE', isReserved: false }
   api.products[0].stock = stock
-  setId('customerId', 'customer-0')
-  setId('basketId', 'basket-0')
 }
 
 test('an abandoned basket keeps its items and can still be bought', async () => {
@@ -220,18 +230,113 @@ test('a lost race shows the message from the API, and trying again works', async
   expect(api.baskets['basket-0'].quantity).toBe(2)
 })
 
-test('a customer and basket from an old database are replaced', async () => {
-  setId('customerId', 'gone')
-  setId('basketId', 'gone')
-  const user = open('/basket')
-  expect(await screen.findByText('Your basket is empty.')).toBeVisible()
+type User = ReturnType<typeof userEvent.setup>
 
-  await user.click(screen.getByRole('link', { name: 'Products' }))
+async function signIn(user: User, { email, password }: typeof sara) {
+  await user.type(await screen.findByLabelText('Email'), email)
+  await user.type(screen.getByLabelText('Password'), password)
+  await user.click(within(screen.getByRole('main')).getByRole('button', { name: 'Sign in' }))
+}
+
+test('a visitor who adds an item signs in first, and then has it in the basket', async () => {
+  api.signedIn = null
+  const user = open('/')
   await user.click(await addButton())
+  expect(await screen.findByText('Sign in to add Lamp to your basket.')).toBeVisible()
+  expect(api.baskets).toEqual({})
+
+  await signIn(user, { ...sara, password: 'wrong' })
+  expect(await screen.findByRole('alert')).toHaveTextContent('Wrong email or password.')
+  await user.clear(screen.getByLabelText('Email'))
+  await user.clear(screen.getByLabelText('Password'))
+  await signIn(user, sara)
 
   expect(await screen.findByText('Lamp is in your basket.')).toBeVisible()
-  expect(getId('customerId')).toBe('customer-0')
-  expect(getId('basketId')).toBe('basket-0')
+  expect(await screen.findByText('Last one')).toBeVisible()
+  expect(screen.getByText('Sara')).toBeVisible()
+  expect(api.baskets['basket-0']).toMatchObject({ owner: sara.email, quantity: 1 })
+})
+
+test('a new customer registers and gets the chosen item too', async () => {
+  api.signedIn = null
+  const user = open('/')
+  await user.click(await addButton())
+  await user.click(await screen.findByRole('link', { name: 'Create an account' }))
+  await user.type(await screen.findByLabelText('First name'), 'Mina')
+  await user.type(screen.getByLabelText('Email'), 'mina@example.com')
+  await user.type(screen.getByLabelText('Password'), 'long enough')
+  await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+  expect(await screen.findByText('Lamp is in your basket.')).toBeVisible()
+  expect(await screen.findByText('Mina')).toBeVisible()
+  expect(api.baskets['basket-0']).toMatchObject({ owner: 'mina@example.com', quantity: 1 })
+})
+
+test('signing in still works when the chosen item cannot be added', async () => {
+  api.signedIn = null
+  const user = open('/')
+  await user.click(await addButton())
+  await screen.findByLabelText('Email')
+  const login = api.fetch
+  vi.stubGlobal('fetch', async (url: string, init: { method: string; body?: string }) => {
+    if (init.method === 'PUT') return Response.json({ detail: 'Not enough stock.' }, { status: 400 })
+    return login(url, init)
+  })
+  await signIn(user, sara)
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Not enough stock.')
+  expect(await screen.findByText('Sara')).toBeVisible()
+})
+
+test.each(['/basket', '/checkout', '/orders'])('%s asks a visitor to sign in and then opens', async (path) => {
+  api.signedIn = null
+  const user = open(path)
+
+  await signIn(user, sara)
+
+  await screen.findByText('Sara')
+  await waitFor(() => expect(window.location.pathname).toBe(path))
+})
+
+test('signing out leaves nothing behind for the next customer', async () => {
+  const user = open('/')
+  await buyLamp(user)
+  await user.click(await screen.findByRole('button', { name: 'Complete purchase' }))
+  await screen.findByText(/Purchase complete/)
+  await user.click(screen.getByRole('link', { name: 'Products' }))
+  await user.click(await addButton())
+  expect(await screen.findByLabelText(', 1 in it')).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Sign out' }))
+  await user.click(await screen.findByRole('link', { name: 'Sign in' }))
+  expect(screen.queryByLabelText(', 1 in it')).not.toBeInTheDocument()
+  await signIn(user, omar)
+  await screen.findByText('Omar')
+  await user.click(screen.getByRole('link', { name: 'Orders' }))
+
+  expect(await screen.findByText('You have not ordered anything yet.')).toBeVisible()
+})
+
+test('a sign-in that has ended leads to the sign-in page', async () => {
+  const user = open('/')
+  await screen.findByText('Sara')
+  api.signedIn = null
+
+  await user.click(screen.getByRole('link', { name: 'Orders' }))
+
+  expect(await screen.findByLabelText('Email')).toBeVisible()
+})
+
+test('adding an item after the sign-in has ended keeps the item', async () => {
+  const user = open('/')
+  await screen.findByText('Sara')
+  api.signedIn = null
+  await user.click(await addButton())
+  expect(await screen.findByText('Sign in to add Lamp to your basket.')).toBeVisible()
+
+  await signIn(user, sara)
+
+  expect(await screen.findByText('Lamp is in your basket.')).toBeVisible()
 })
 
 test('an empty shop offers sample products', async () => {

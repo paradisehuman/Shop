@@ -16,9 +16,9 @@ public class BasketReleaseTests(ShopApiFactory factory) : ApiTestBase(factory)
         var product = await CreateProductAsync(price: 10m, stock: 5);
         var customer = await CreateCustomerAsync();
         var abandoned = await CreateBasketAsync(customer);
-        await AddItemAsync(abandoned, product, 2);
+        await AddItemAsync(customer, abandoned, product, 2);
         var inUse = await CreateBasketAsync(customer);
-        await AddItemAsync(inUse, product, 1);
+        await AddItemAsync(customer, inUse, product, 1);
 
         await MakeInactiveAsync(abandoned);
 
@@ -26,24 +26,24 @@ public class BasketReleaseTests(ShopApiFactory factory) : ApiTestBase(factory)
         (await IsReservedAsync(abandoned)).Should().BeFalse();
         (await IsReservedAsync(inUse)).Should().BeTrue();
 
-        (await CheckoutAsync(abandoned, customer)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await CheckoutAsync(customer, abandoned)).StatusCode.Should().Be(HttpStatusCode.OK);
         (await StockAsync(product)).Should().Be(2);
     }
 
     [Fact]
     public async Task ReleaseDuringCheckout_Should_KeepTheStockRight()
     {
-        var baskets = new List<(Guid Id, Guid Customer, Guid Product)>();
+        var baskets = new List<(Guid Id, HttpClient Customer, Guid Product)>();
         for (var i = 0; i < 15; i++)
         {
             var customer = await CreateCustomerAsync();
             var product = await CreateProductAsync(price: 10m, stock: 5);
             var basket = await CreateBasketAsync(customer);
-            await AddItemAsync(basket, product, 2);
+            await AddItemAsync(customer, basket, product, 2);
             baskets.Add((basket, customer, product));
         }
 
-        var responses = baskets.Select(b => CheckoutAsync(b.Id, b.Customer)).ToList();
+        var responses = baskets.Select(b => CheckoutAsync(b.Customer, b.Id)).ToList();
         await Task.WhenAll(baskets.Select(b => ReleaseAsync(b.Id)));
         var statuses = (await Task.WhenAll(responses)).Select(r => r.StatusCode).ToList();
 

@@ -1,4 +1,6 @@
 using ChilliCream.Nitro.App;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Rebus.Config;
 using Rebus.Serialization.Json;
@@ -15,6 +17,7 @@ using Shop.Infrastructure;
 using Shop.Infrastructure.Baskets;
 using Shop.Infrastructure.Contracts;
 using Shop.Infrastructure.DataAccess;
+using Shop.Infrastructure.Identity;
 using Shop.Infrastructure.Inbox;
 using Shop.Infrastructure.Options;
 using Shop.Infrastructure.Outbox;
@@ -40,6 +43,33 @@ builder.Services.AddGraphQLServer()
 builder.Services.AddDbContext<ShopDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));
 
+builder.Services.AddIdentityCore<Account>(options =>
+    {
+        // Length matters more than a mix of characters. The user name is the email, which may contain any character.
+        options.Password.RequiredLength = 8;
+        options.Password.RequireDigit = false;
+        options.Password.RequireLowercase = false;
+        options.Password.RequireUppercase = false;
+        options.Password.RequireNonAlphanumeric = false;
+        options.User.AllowedUserNameCharacters = "";
+        options.Lockout.MaxFailedAccessAttempts = 5;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
+    })
+    .AddSignInManager()
+    .AddClaimsPrincipalFactory<AccountClaimsFactory>()
+    .AddEntityFrameworkStores<ShopDbContext>();
+builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
+    .AddApplicationCookie()
+    .Configure(options =>
+    {
+        options.Cookie.Name = "shop";
+        // Other sites can't send this cookie, so they can't act for a signed-in customer.
+        options.Cookie.SameSite = SameSiteMode.Strict;
+        options.ExpireTimeSpan = TimeSpan.FromDays(14);
+    });
+builder.Services.AddAuthorization();
+builder.Services.AddDataProtection().SetApplicationName("Shop").PersistKeysToDbContext<ShopDbContext>();
+
 builder.Services.AddScoped<IDomainEventDispatcher, RabbitMqDomainEventDispatcher>()
     .AddScoped<OutboxProcessor>()
     .AddScoped<IInbox, EventInbox>()
@@ -52,7 +82,7 @@ builder.Services.AddOptions<BasketReservationOptions>()
     .ValidateOnStart();
 builder.Services.AddHostedService<BasketReleaseBackgroundService>();
 
-builder.Services.AddScoped<ICustomerService, CustomerService>()
+builder.Services.AddScoped<IAccountService, AccountService>()
     .AddScoped<ICustomerRepository, CustomerRepository>()
     .AddScoped<IProductService, ProductService>()
     .AddScoped<IProductRepository, ProductRepository>()
@@ -102,6 +132,7 @@ app.UseSwaggerUI();
 
 app.UseHttpsRedirection();
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();

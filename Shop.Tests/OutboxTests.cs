@@ -12,7 +12,6 @@ using Shop.Domain.ValueObjects;
 using Shop.Infrastructure.Contracts;
 using Shop.Infrastructure.DataAccess;
 using Shop.Infrastructure.Outbox;
-using Shop.Infrastructure.Repositories;
 
 namespace Shop.Tests;
 
@@ -27,7 +26,7 @@ public class OutboxTests
         await using var db = CreateDb();
         var customer = new Customer("Test");
 
-        await new CustomerRepository(db).SaveAsync(customer);
+        await SaveAsync(db, customer);
 
         customer.DomainEvents.Should().BeEmpty();
         var stored = (await db.OutboxMessages.SingleAsync()).ReadEvent();
@@ -39,7 +38,7 @@ public class OutboxTests
     {
         await using (var db = CreateDb(new FailingSave()))
         {
-            var act = () => new CustomerRepository(db).SaveAsync(new Customer("Test"));
+            var act = () => SaveAsync(db, new Customer("Test"));
             await act.Should().ThrowAsync<DbUpdateException>();
         }
 
@@ -63,8 +62,9 @@ public class OutboxTests
         await db.SaveChangesAsync();
 
         var stored = await db.OutboxMessages.OrderBy(m => m.Id).ToListAsync();
+        // In any order: events of different entities can have exactly the same time.
         stored.Select(m => m.ReadEvent().GetType()).Should()
-            .Equal(typeof(BasketItemAddedEvent), typeof(ProductStockUpdatedEvent));
+            .BeEquivalentTo([typeof(BasketItemAddedEvent), typeof(ProductStockUpdatedEvent)]);
     }
 
     [Fact]
@@ -72,8 +72,8 @@ public class OutboxTests
     {
         await using (var db = CreateDb())
         {
-            await new CustomerRepository(db).SaveAsync(new Customer("First"));
-            await new CustomerRepository(db).SaveAsync(new Customer("Second"));
+            await SaveAsync(db, new Customer("First"));
+            await SaveAsync(db, new Customer("Second"));
         }
 
         _dispatcher.IsDown = true;
@@ -95,7 +95,7 @@ public class OutboxTests
             var broken = new OutboxMessage(new CustomerCreatedEvent(new Customer("Broken")));
             db.OutboxMessages.Add(broken).Property(m => m.Type).CurrentValue = "Shop.RemovedEvent";
             await db.SaveChangesAsync();
-            await new CustomerRepository(db).SaveAsync(new Customer("Fine"));
+            await SaveAsync(db, new Customer("Fine"));
         }
 
         await SendPendingAsync();
@@ -132,6 +132,12 @@ public class OutboxTests
             .UseInMemoryDatabase(_database)
             .AddInterceptors(interceptors)
             .Options);
+
+    private static Task SaveAsync(ShopDbContext db, Customer customer)
+    {
+        db.Customers.Add(customer);
+        return db.SaveChangesAsync();
+    }
 
     private async Task SendPendingAsync()
     {

@@ -21,6 +21,14 @@ public class BasketRepository : IBasketRepository
             .FirstOrDefault(b => b.Id == id);
     }
 
+    public Basket? GetOpenByCustomerId(Guid customerId)
+    {
+        return _dbContext.Baskets.Include(b => b.Discount).Include(b => b.Items).ThenInclude(i => i.Product)
+            .Where(b => b.CustomerId == customerId && b.Status == BasketStatus.Active)
+            .OrderByDescending(b => b.LastChangedAt)
+            .FirstOrDefault();
+    }
+
     public IEnumerable<Basket> GetCompletedBaskets()
     {
         return _dbContext.Baskets.Include(b => b.Discount).Include(b => b.Items).ThenInclude(i => i.Product)

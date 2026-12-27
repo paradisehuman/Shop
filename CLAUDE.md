@@ -52,6 +52,16 @@ An extra save in the middle of a use case would break this.
 
 Change the stock of a basket item only through `BasketItem.Reserve` and `Release`, which keep `IsReserved` in step. Returning the stock of a released item directly would count it twice.
 
+### Accounts
+
+ASP.NET Core Identity, in `Infrastructure/Identity`. An `Account` belongs to one `Customer`, and the domain knows only the customer.
+
+- The customer's ID comes only from `User.GetCustomerId()`, which reads the sign-in cookie. Never take it from a request.
+- Services get that ID and throw `NotFoundException` for someone else's basket or order, with the same message as for an unknown one.
+- Controllers for customers' own data need `[Authorize]`. GraphQL has no such attribute: a field that calls `GetCustomerId()` gives the error `NOT_SIGNED_IN` by itself.
+- `AccountService.RegisterAsync` saves the account, the customer and its events in the one save inside `UserManager.CreateAsync`.
+- `ShopDbContext` also stores the keys that protect the cookie. Without them, every new API container would sign everyone out.
+
 ### Domain events: outbox and inbox
 
 1. Entities raise events into `DomainEvents` (`IHasDomainEvents`).
@@ -69,7 +79,7 @@ Pitfalls:
 
 ### Errors
 
-Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain or services. `ApiExceptionHandler` turns these, and `DbUpdateConcurrencyException` (409), into problem details. Any other exception is a 500. Controllers don't catch exceptions.
+Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain or services. `NotSignedInException` (401) comes from `GetCustomerId()`. `ApiExceptionHandler` turns all of these, and `DbUpdateConcurrencyException` (409), into problem details. Any other exception is a 500. Controllers don't catch exceptions.
 
 ### GraphQL
 
@@ -87,6 +97,7 @@ Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain
 
 - After changing the GraphQL schema, update `web/schema.graphql` from `/graphql?sdl` (command in the README), or `Schema_Should_MatchTheCopyInTheWebProject` fails. `web/src/gql` is generated from it and not committed.
 - Changes go through `useChange`, which runs them one at a time and then reloads everything on screen.
+- Hooks for a customer's own data use `useMine`, which puts the email in the query key, so a customer never sees the last one's data. Pages that need a sign-in go inside `SignedInOnly` in `App.tsx`.
 - The browser calls `/backend/...`, which Vite (development) and nginx (compose) forward to the API without the prefix. The prefix keeps the UI's `/checkout` page apart from the API's `/checkout`.
 - `afterDiscount` in `money.ts` must round like the stored order total.
 

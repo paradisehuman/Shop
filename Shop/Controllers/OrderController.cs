@@ -1,22 +1,25 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Shop.Application.Contracts;
+using Shop.Infrastructure.Identity;
 
 namespace Shop.Controllers;
 
 [ApiController]
+[Authorize]
 [Route("api/[controller]")]
 public class OrderController(IOrderService orderService) : ControllerBase
 {
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<OrderResponse>> GetOrder(Guid id)
     {
-        return Ok(OrderResponse.From(await orderService.GetOrderAsync(id)));
+        return Ok(OrderResponse.From(await orderService.GetOrderAsync(id, User.GetCustomerId())));
     }
 
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<OrderResponse>>> GetCustomerOrders(Guid customerId)
+    public async Task<ActionResult<IEnumerable<OrderResponse>>> GetCustomerOrders()
     {
-        var orders = await orderService.GetCustomerOrdersAsync(customerId);
+        var orders = await orderService.GetCustomerOrdersAsync(User.GetCustomerId());
         return Ok(orders.Select(OrderResponse.From));
     }
 }
