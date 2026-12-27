@@ -15,11 +15,16 @@ new_id() { send POST "$1" "$2" | sed -E 's/.*"id":"([^"]+)".*/\1/'; }
 status() { curl -s -m 20 -o /dev/null -w '%{http_code}' "$@"; }
 post_status() { status -X POST -H 'Content-Type: application/json' -d "$2" "$base$1"; }
 
-# There is no read endpoint for stock, so check it in SQL Server.
+# Reads SQL Server directly, to check what is stored and not what the API says about it.
 query() {
   docker compose exec -T sqlserver bash -c \
     '/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U SA -P "$MSSQL_SA_PASSWORD" -d ShopDb -h -1 -W -Q "SET NOCOUNT ON; $1"' \
     _ "$1" | tr -d '\r\n '
+}
+
+graphql_product_stock() {
+  local body="{\"query\":\"{ product(id: \\\"$1\\\") { stock } }\"}"
+  send POST /graphql "$body" | sed -E 's/.*"stock":([0-9]+).*/\1/'
 }
 
 expect() {
@@ -70,6 +75,7 @@ customer=$(new_id /api/Customer "{\"firstName\":\"$tag\"}")
 buy; expect "first purchase total" "$total" 100
 buy; expect "second purchase total (5% off)" "$total" 95
 expect "remaining stock" "$(query "SELECT Stock FROM Products WHERE Id='$product'")" 8
+expect "stock shown by GraphQL" "$(graphql_product_stock "$product")" 8
 expect "saved orders" "$(call "$base/api/Order?customerId=$customer" | grep -o '"totalPrice"' | wc -l | tr -d ' ')" 2
 
 expect_post_status "status for unknown basket" /checkout "{\"basketId\":\"$unknown\",\"customerId\":\"$customer\"}" 404
