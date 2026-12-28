@@ -1,4 +1,7 @@
 using System.Net.Http.Json;
+using System.Text.Json;
+using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Containers;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
@@ -10,7 +13,7 @@ using Testcontainers.RabbitMq;
 
 namespace Shop.Tests.Api;
 
-/// <summary>Starts the real app against SQL Server and RabbitMQ in containers. Needs Docker.</summary>
+/// <summary>Starts the real app against SQL Server, RabbitMQ and an email server in containers. Needs Docker.</summary>
 public class ShopApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
     private const string AdminEmail = "admin@example.com";
@@ -23,7 +26,15 @@ public class ShopApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly RabbitMqContainer _rabbitMq =
         new RabbitMqBuilder("rabbitmq:3-management").WithUsername("guest").WithPassword("guest").Build();
 
-    public Task InitializeAsync() => Task.WhenAll(_sqlServer.StartAsync(), _rabbitMq.StartAsync());
+    /// <summary>Accepts every email and shows it in its API.</summary>
+    private readonly IContainer _mailpit = new ContainerBuilder("axllent/mailpit:v1.35")
+        .WithPortBinding(1025, assignRandomHostPort: true)
+        .WithPortBinding(8025, assignRandomHostPort: true)
+        .WithEnvironment("MP_DISABLE_VERSION_CHECK", "true")
+        .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(request => request.ForPort(8025).ForPath("/readyz")))
+        .Build();
+
+    public Task InitializeAsync() => Task.WhenAll(_sqlServer.StartAsync(), _rabbitMq.StartAsync(), _mailpit.StartAsync());
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -40,8 +51,27 @@ public class ShopApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("ForwardedHeaders_Enabled", "true");
         builder.UseSetting("Admin:Email", AdminEmail);
         builder.UseSetting("Admin:Password", AdminPassword);
+        builder.UseSetting("Email:Host", _mailpit.Hostname);
+        builder.UseSetting("Email:Port", _mailpit.GetMappedPublicPort(1025).ToString());
         builder.UseSetting("RabbitMqOptions:Host", _rabbitMq.Hostname);
         builder.UseSetting("RabbitMqOptions:Port", _rabbitMq.GetMappedPublicPort(5672).ToString());
+    }
+
+    /// <summary>The emails that arrived for this address, the newest first.</summary>
+    public async Task<List<ReceivedEmail>> ReadEmailsAsync(string to)
+    {
+        using var mailpit = new HttpClient { BaseAddress = new Uri($"http://{_mailpit.Hostname}:{_mailpit.GetMappedPublicPort(8025)}") };
+        var found = await mailpit.GetFromJsonAsync<JsonElement>($"/api/v1/search?query={Uri.EscapeDataString($"to:\"{to}\"")}");
+
+        var emails = new List<ReceivedEmail>();
+        foreach (var email in found.GetProperty("messages").EnumerateArray())
+        {
+            var all = await mailpit.GetFromJsonAsync<JsonElement>($"/api/v1/message/{email.GetProperty("ID").GetString()}");
+            emails.Add(new ReceivedEmail(all.GetProperty("From").GetProperty("Address").GetString()!,
+                all.GetProperty("Subject").GetString()!, all.GetProperty("Text").GetString()!.ReplaceLineEndings("\n").Trim()));
+        }
+
+        return emails;
     }
 
     /// <summary>The admin that the app creates at startup, signed in once for all tests.</summary>
@@ -69,6 +99,9 @@ public class ShopApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
         await base.DisposeAsync();
         await _rabbitMq.DisposeAsync();
+        await _mailpit.DisposeAsync();
         await _sqlServer.DisposeAsync();
     }
 }
+
+public record ReceivedEmail(string From, string Subject, string Text);

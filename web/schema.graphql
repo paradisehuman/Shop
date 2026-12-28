@@ -59,6 +59,7 @@ type Query {
 type Account {
   firstName: String!
   email: String!
+  emailConfirmed: Boolean!
   isAdmin: Boolean!
 }
 

@@ -12,7 +12,10 @@ namespace Shop.Infrastructure;
 /// <summary>Keeps one visitor from slowing the shop down for everyone. This API counts only its own requests, in memory.</summary>
 public static class RequestLimits
 {
-    /// <summary>Signing in and registering cost much more than other requests, because they hash a password.</summary>
+    /// <summary>
+    /// Signing in, registering and choosing a password cost much more than other requests, because they hash a password.
+    /// Asking for a new password sends an email.
+    /// </summary>
     public const string SignIns = "sign-ins";
 
     public static void Configure(RateLimiterOptions limiter)

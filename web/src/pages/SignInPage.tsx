@@ -68,6 +68,7 @@ export function SignInPage({ isNew = false }: { isNew?: boolean }) {
             {isNew ? 'Create account' : 'Sign in'}
           </button>
         </form>
+        {!isNew && <Link to="/forgot-password">Forgot your password?</Link>}
         {isNew ? (
           <p>
             Already have an account?{' '}

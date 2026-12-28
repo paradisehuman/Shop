@@ -17,14 +17,14 @@ public class AdminSetup(UserManager<Account> users, IOptions<AdminOptions> optio
 
         if (await users.FindByNameAsync(email) is { } existing)
         {
-            // Emails are not confirmed, so this may be someone else who registered with the admin's email.
+            // This may be someone else who registered with the admin's email.
             if (!existing.IsAdmin)
                 logger.LogWarning("There is no admin: a customer already uses the email in Admin:Email. Set another one.");
             return;
         }
 
         // Every account belongs to a customer, so an admin can shop too.
-        var admin = new Account { UserName = email, Email = email, IsAdmin = true, Customer = new Customer("Admin") };
+        var admin = new Account { UserName = email, Email = email, EmailConfirmed = true, IsAdmin = true, Customer = new Customer("Admin") };
         var result = await users.CreateAsync(admin, password);
         if (!result.Succeeded)
             throw new InvalidOperationException(

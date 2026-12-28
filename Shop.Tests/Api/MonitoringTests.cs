@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -10,6 +11,7 @@ using OpenTelemetry;
 using OpenTelemetry.Logs;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
+using Shop.Controllers;
 
 namespace Shop.Tests.Api;
 
@@ -87,7 +89,9 @@ public class MonitoringTests : ApiTestBase, IAsyncLifetime
         await LoginAsync(customer, email, password + "?");
         await LoginAsync(customer, email, password);
         await QueryAsync(customer, "query Me { me { firstName } }");
+        await customer.PostAsJsonAsync("/api/Account/forgot-password", new ForgotPasswordRequest(email));
         await FindAsync(a => a.Kind == ActivityKind.Consumer);
+        await WaitUntilAsync(async () => (await Factory.ReadEmailsAsync(email)).Count == 2); // confirming, and the password
 
         var texts = _traces.Items.ToList()
             .SelectMany(a => a.TagObjects.Concat(a.Events.SelectMany(e => e.Tags)).Select(t => $"{a.DisplayName}: {t.Key}={t.Value}"))

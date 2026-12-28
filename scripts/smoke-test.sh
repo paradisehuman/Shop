@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Buys through the running Docker stack and checks sign-in, the admin, prices, price changes, quantities, stock, orders, errors, request limits, simultaneous requests, events and the monitoring.
+# Buys through the running Docker stack and checks sign-in, the admin, prices, price changes, quantities, stock, orders, errors, emails, request limits, simultaneous requests, events and the monitoring.
 # It stops RabbitMQ for a moment, and restarts the API meanwhile, to check that the shop goes on and no event is lost.
 # Start the stack first: docker compose up --build -d
 # If you changed the admin's password or the dashboard's token, set ADMIN_PASSWORD or DASHBOARD_TOKEN here too.
@@ -10,6 +10,7 @@ cd "$(dirname "$0")/.."
 base="http://localhost:${SHOP_PORT:-8080}"
 web="http://localhost:${WEB_PORT:-3000}"
 dashboard="http://localhost:${DASHBOARD_PORT:-18888}"
+mail="http://localhost:${MAIL_PORT:-8025}"
 tag="smoke-$(date +%s)-$$"
 unknown="11111111-1111-1111-1111-111111111111"
 password=$(openssl rand -hex 16)
@@ -38,6 +39,21 @@ register() {
     sed -E 's/.*"id":"([^"]+)".*/\1/'
 }
 post_status() { status -X POST -H 'Content-Type: application/json' -d "$2" "$base$1"; }
+
+# Arguments: the customer's name here, a page of the UI. Waits for the email with a link to that page, and prints what the
+# link carries as the start of a JSON object.
+emailed_link() {
+  local link
+  for _ in $(seq 30); do
+    link=$(curl -s -m 10 "$mail/view/latest.txt?query=to:$1-$tag@example.com" | grep -oE "$web/$2#account=[^&]+&token=[^[:space:]]+" || true)
+    if [ -n "$link" ]; then
+      link=${link#*#account=}
+      printf '{"accountId":"%s","token":"%b"' "${link%%&*}" "$(printf %s "${link#*&token=}" | sed 's/%/\\x/g')"
+      return
+    fi
+    sleep 1
+  done
+}
 
 # Reads SQL Server directly, to check what is stored and not what the API says about it.
 query() {
@@ -136,6 +152,19 @@ who=phone
 expect "status for the order after signing in on another device" "$(status "$base/api/Order/$order")" 200
 expect_post_status "status for a wrong password" /api/Account/login "{\"email\":\"shopper-$tag@example.com\",\"password\":\"wrong\"}" 400
 who=shopper
+
+# With the links from the emails that really arrive.
+expect_post_status "status for confirming an email" /api/Account/confirm-email "$(emailed_link shopper confirm-email)}" 200
+expect "customers with a confirmed email" "$(query "SELECT COUNT(*) FROM AspNetUsers WHERE EmailConfirmed=1 AND CustomerId='$customer'")" 1
+register forgetful >/dev/null
+emailed_link forgetful confirm-email >/dev/null # the newest email is the one for the password after this
+forgetful="{\"email\":\"forgetful-$tag@example.com\""
+expect_post_status "status for forgetting a password" /api/Account/forgot-password "$forgetful}" 200
+link=$(emailed_link forgetful reset-password)
+expect_post_status "status for choosing a new password" /api/Account/reset-password "$link,\"password\":\"new-$password\"}" 200
+expect_post_status "status for using the link again" /api/Account/reset-password "$link,\"password\":\"again-$password\"}" 400
+expect_post_status "status for the old password" /api/Account/login "$forgetful,\"password\":\"$password\"}" 400
+expect_post_status "status for the new password" /api/Account/login "$forgetful,\"password\":\"new-$password\"}" 200
 
 expect_post_status "status for unknown basket" /checkout "{\"basketId\":\"$unknown\"}" 404
 expect "status for unknown order" "$(status "$base/api/Order/$unknown")" 404

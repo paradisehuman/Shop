@@ -13,6 +13,7 @@ using Shop.Infrastructure.Baskets;
 using Shop.Infrastructure.Cleanup;
 using Shop.Infrastructure.Contracts;
 using Shop.Infrastructure.DataAccess;
+using Shop.Infrastructure.Email;
 using Shop.Infrastructure.Health;
 using Shop.Infrastructure.Identity;
 using Shop.Infrastructure.Inbox;
@@ -58,7 +59,11 @@ builder.Services.AddIdentityCore<Account>(options =>
     })
     .AddSignInManager()
     .AddClaimsPrincipalFactory<AccountClaimsFactory>()
-    .AddEntityFrameworkStores<ShopDbContext>();
+    .AddEntityFrameworkStores<ShopDbContext>()
+    .AddTokenProvider<DataProtectorTokenProvider<Account>>(TokenOptions.DefaultProvider); // for the links in emails
+builder.Services.Configure<DataProtectionTokenProviderOptions>(options => options.TokenLifespan = TimeSpan.FromDays(1));
+// A new password signs out other devices within this time. Each sign-in costs one query as often.
+builder.Services.Configure<SecurityStampValidatorOptions>(options => options.ValidationInterval = TimeSpan.FromMinutes(1));
 builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
     .AddApplicationCookie()
     .Configure(options =>
@@ -101,7 +106,16 @@ builder.Services.AddOptions<CleanupOptions>()
 builder.Services.AddScoped<OldDataCleaner>()
     .AddHostedService<CleanupBackgroundService>();
 
+builder.Services.AddOptions<EmailOptions>()
+    .BindConfiguration("Email")
+    .Validate(o => o.Host != "" && o.Port > 0 && o.From != "" && Uri.IsWellFormedUriString(o.ShopUrl, UriKind.Absolute),
+        "Email needs a Host, a Port, a From address and a ShopUrl.")
+    .ValidateOnStart();
+builder.Services.AddScoped<EmailSender>()
+    .AddHostedService<EmailBackgroundService>();
+
 builder.Services.AddScoped<IAccountService, AccountService>()
+    .AddScoped<IAccountEmails, AccountEmails>()
     .AddScoped<ICustomerRepository, CustomerRepository>()
     .AddScoped<IProductService, ProductService>()
     .AddScoped<IProductRepository, ProductRepository>()
@@ -125,7 +139,8 @@ builder.Services.AddSingleton(rabbitMq)
 var healthCheckTimeout = TimeSpan.FromSeconds(3);
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("database", timeout: healthCheckTimeout)
-    .AddCheck<EventsHealthCheck>("events", timeout: healthCheckTimeout);
+    .AddCheck<EventsHealthCheck>("events", timeout: healthCheckTimeout)
+    .AddCheck<EmailHealthCheck>("email", timeout: healthCheckTimeout);
 
 var app = builder.Build();
 

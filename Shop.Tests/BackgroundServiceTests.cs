@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shop.Infrastructure.Baskets;
 using Shop.Infrastructure.Cleanup;
+using Shop.Infrastructure.Email;
 using Shop.Infrastructure.Options;
 using Shop.Infrastructure.Outbox;
 
@@ -14,7 +15,7 @@ public class BackgroundServiceTests
 {
     private static readonly TimeSpan Soon = TimeSpan.FromMilliseconds(1);
 
-    public static TheoryData<string> Services => ["outbox", "baskets", "cleanup"];
+    public static TheoryData<string> Services => ["outbox", "baskets", "cleanup", "email"];
 
     [Theory]
     [MemberData(nameof(Services))]
@@ -27,6 +28,7 @@ public class BackgroundServiceTests
             "outbox" => new OutboxBackgroundService(work, NullLogger<OutboxBackgroundService>.Instance),
             "baskets" => new BasketReleaseBackgroundService(work,
                 Options.Create(new BasketReservationOptions { CheckInterval = Soon }), NullLogger<BasketReleaseBackgroundService>.Instance),
+            "email" => new EmailBackgroundService(work, NullLogger<EmailBackgroundService>.Instance),
             _ => new CleanupBackgroundService(work,
                 Options.Create(new CleanupOptions { Interval = Soon }), NullLogger<CleanupBackgroundService>.Instance)
         };

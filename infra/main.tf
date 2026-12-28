@@ -33,6 +33,11 @@ resource "docker_image" "rabbitmq" {
   keep_locally = true
 }
 
+resource "docker_image" "mail" {
+  name         = "axllent/mailpit:v1.35"
+  keep_locally = true
+}
+
 resource "docker_image" "dashboard" {
   name         = "mcr.microsoft.com/dotnet/aspire-dashboard:13.6"
   keep_locally = true
@@ -138,6 +143,8 @@ resource "docker_container" "api" {
     "ASPNETCORE_FORWARDEDHEADERS_ENABLED=true", # see compose.yaml
     "Admin__Email=admin@example.com",
     "Admin__Password=${var.admin_password}",
+    "Email__Host=mail",                                   # the shop works without it
+    "Email__ShopUrl=http://localhost:${var.web_port}",    # for the links in emails
     "OTEL_EXPORTER_OTLP_ENDPOINT=http://dashboard:18889", # the shop works without it
     "OTEL_EXPORTER_OTLP_HEADERS=x-otlp-api-key=${var.dashboard_token}",
     "OTEL_METRIC_EXPORT_INTERVAL=10000",
@@ -164,6 +171,26 @@ resource "docker_container" "api" {
   # The API creates its queue when it starts, so a new, empty RabbitMQ needs a new API container.
   lifecycle {
     replace_triggered_by = [docker_container.rabbitmq.id]
+  }
+}
+
+# Catches all emails and shows them, so nothing reaches real people. It keeps them in memory only.
+resource "docker_container" "mail" {
+  name    = "${var.name}-mail"
+  image   = docker_image.mail.image_id
+  restart = "unless-stopped"
+
+  env = ["MP_DISABLE_VERSION_CHECK=true"] # it would ask GitHub
+
+  networks_advanced {
+    name    = docker_network.shop.id
+    aliases = ["mail"]
+  }
+
+  ports {
+    ip       = "127.0.0.1"
+    internal = 8025
+    external = var.mail_port
   }
 }
 

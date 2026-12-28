@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Shop.Domain.Contracts;
 using Shop.Domain.Entities;
 using Shop.Domain.Events;
+using Shop.Infrastructure.Email;
 using Shop.Infrastructure.Identity;
 using Shop.Infrastructure.Inbox;
 using Shop.Infrastructure.Outbox;
@@ -19,6 +21,7 @@ public class ShopDbContext : IdentityUserContext<Account, Guid>, IDataProtection
     public DbSet<Order> Orders { get; set; }
     public DbSet<OutboxMessage> OutboxMessages { get; set; }
     public DbSet<InboxMessage> InboxMessages { get; set; }
+    public DbSet<EmailMessage> Emails { get; set; }
     /// <summary>These protect the sign-in cookies. In the database, they survive a new API container.</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys { get; set; }
 
@@ -59,11 +62,22 @@ public class ShopDbContext : IdentityUserContext<Account, Guid>, IDataProtection
             .WithOne()
             .HasForeignKey<Account>(a => a.CustomerId);
 
+        // Only AccountEmails changes these, with its own statement. Identity saves the whole account, for example after a
+        // wrong password, and must not write back the times it read before.
+        foreach (var time in new[] { nameof(Account.ConfirmationWrittenAt), nameof(Account.PasswordResetWrittenAt) })
+        {
+            modelBuilder.Entity<Account>().Property(time).Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
+        }
+
         modelBuilder.Entity<OutboxMessage>().Property(m => m.Type).HasMaxLength(200);
 
         modelBuilder.Entity<InboxMessage>().HasKey(m => new { m.EventId, m.Consumer });
         modelBuilder.Entity<InboxMessage>().Property(m => m.Consumer).HasMaxLength(200);
         modelBuilder.Entity<InboxMessage>().HasIndex(m => m.HandledOn); // for the cleanup
+
+        modelBuilder.Entity<EmailMessage>().Property(m => m.To).HasMaxLength(256);
+        modelBuilder.Entity<EmailMessage>().Property(m => m.Subject).HasMaxLength(200);
+        modelBuilder.Entity<EmailMessage>().HasIndex(m => m.NextTryOn);
         
         modelBuilder.Ignore<DomainEvent>();
 

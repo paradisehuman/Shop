@@ -6,7 +6,7 @@
 Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design, with a small React UI on top. It covers the path from product to purchase:
 
 - **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock. Two customers can't both get the last item.
-- **Customers** register with an email and password. They reach only their own baskets, orders and discounts.
+- **Customers** register with an email and password. They reach only their own baskets, orders and discounts. A link by email lets them choose a new password, and another one confirms their email. They can shop before that.
 - **The admin** adds, edits and restocks products, takes them off sale, and sees the total of all discounts.
 - **Baskets** belong to a customer and are locked once purchased. After 30 minutes without changes, a basket's stock goes back on sale. Its items stay, and checkout reserves them again if there is enough stock. A basket holds the price of an item for as long as it holds the stock, so a price change never surprises a customer who is shopping. Taking fewer keeps that price, and adding more moves the whole item to today's price. A basket is deleted 90 days after its last change; orders stay.
 - **Checkout** completes the basket, saves an order and gives the customer 5% off their next purchase. Each discount works once.
@@ -20,7 +20,7 @@ You only need [Docker](https://docs.docker.com/get-docker/):
 docker compose up --build
 ```
 
-This starts the UI, the API, SQL Server, RabbitMQ and a monitoring dashboard, and creates the database. When the API is up, open:
+This starts the UI, the API, SQL Server, RabbitMQ, a page that catches the shop's emails and a monitoring dashboard, and creates the database. When the API is up, open:
 
 | What | Where |
 | --- | --- |
@@ -28,11 +28,12 @@ This starts the UI, the API, SQL Server, RabbitMQ and a monitoring dashboard, an
 | Swagger UI | http://localhost:8080/swagger |
 | GraphQL editor | http://localhost:8080/graphql |
 | RabbitMQ management | http://localhost:15672 (`guest` / `guest`) |
+| Emails from the shop | http://localhost:8025 |
 | Monitoring | http://localhost:18888/login?t=local-dashboard |
 
 The shop is empty at first. Sign in as the admin, with `admin@example.com` and `AdminPass@word`, and the UI offers to add sample products. The admin's "Manage" page adds, edits and restocks products and takes them off sale. To choose another password, set `ADMIN_PASSWORD` before the first start. The API uses it only when it creates the admin.
 
-If a port is taken, set `WEB_PORT`, `SHOP_PORT`, `RABBITMQ_UI_PORT` or `DASHBOARD_PORT`. How long a basket keeps its stock, and how often the app checks, are set under `BasketReservation` in [`appsettings.json`](Shop/appsettings.json). When old baskets are deleted is set there under `Cleanup`. The passwords and the dashboard's token are defaults for local development only. The containers restart by themselves, also after the computer restarts, until `docker compose down` stops everything. Adding `-v` also deletes the database.
+If a port is taken, set `WEB_PORT`, `SHOP_PORT`, `RABBITMQ_UI_PORT`, `MAIL_PORT` or `DASHBOARD_PORT`. How long a basket keeps its stock, and how often the app checks, are set under `BasketReservation` in [`appsettings.json`](Shop/appsettings.json). When old baskets are deleted is set there under `Cleanup`. The passwords and the dashboard's token are defaults for local development only. The containers restart by themselves, also after the computer restarts, until `docker compose down` stops everything. Adding `-v` also deletes the database.
 
 To see a complete purchase, leave the stack running and use a second terminal:
 
@@ -40,7 +41,7 @@ To see a complete purchase, leave the stack running and use a second terminal:
 ./scripts/smoke-test.sh
 ```
 
-It creates a product as the admin, checks that nobody else can, registers two customers, buys twice, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It changes a price while the product is in a basket and checks that the basket keeps the old one, also after taking fewer. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back. At the end, it checks that the monitoring dashboard shows a request.
+It creates a product as the admin, checks that nobody else can, registers two customers, buys twice, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It confirms an email and chooses a new password with the links from the emails. It changes a price while the product is in a basket and checks that the basket keeps the old one, also after taking fewer. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back. At the end, it checks that the monitoring dashboard shows a request.
 
 ### With Terraform
 
@@ -94,7 +95,7 @@ flowchart LR
 | `Shop/GraphQL` | GraphQL queries and the types they return |
 | `Shop/Application` | Services that coordinate each use case |
 | `Shop/Domain` | Entities, value objects, events and repository interfaces |
-| `Shop/Infrastructure` | EF Core, migrations, repositories, accounts, the outbox, the inbox, RabbitMQ, health checks, request limits and monitoring |
+| `Shop/Infrastructure` | EF Core, migrations, repositories, accounts, email, the outbox, the inbox, RabbitMQ, health checks, request limits and monitoring |
 | `Shop.Tests` | Unit, integration and API tests |
 | `web` | The React UI |
 | `infra` | The same stack as Docker Compose, in Terraform |
@@ -106,17 +107,31 @@ The reasons behind the design are in the [architecture decision record](docs/adr
 `GET /health` tells how the API is doing. It needs no sign-in:
 
 ```json
-{ "status": "Healthy", "checks": { "database": "Healthy", "events": "Healthy" } }
+{ "status": "Healthy", "checks": { "database": "Healthy", "events": "Healthy", "email": "Healthy" } }
 ```
 
 - **Database:** if the API can't reach it, the status is `Unhealthy` and the status code is `503`.
 - **Events:** if one has waited for more than a minute, the status is `Degraded`, still with `200`. This usually means that RabbitMQ is down. The shop goes on selling, and the events are sent later.
+- **Email:** if one should have been sent more than five minutes ago, the status is `Degraded` too. This usually means that the email server is down.
 
 The API starts without RabbitMQ and keeps trying to connect. Without the database it can't start, so Docker restarts it until it can.
 
-One address can sign in or register 20 times a minute, and one customer can make 600 requests a minute. Visitors share the 600 with everyone at their address. Above that, the API returns `429`, with the seconds to wait in the `Retry-After` header. The numbers are under `RequestLimits` in [`appsettings.json`](Shop/appsettings.json).
+One address can sign in, register or ask for a new password 20 times a minute, and one customer can make 600 requests a minute. Visitors share the 600 with everyone at their address. Above that, the API returns `429`, with the seconds to wait in the `Retry-After` header. The numbers are under `RequestLimits` in [`appsettings.json`](Shop/appsettings.json).
 
 nginx tells the API the address of a visitor. The API believes it because `ASPNETCORE_FORWARDEDHEADERS_ENABLED` is set in both stacks, so the API's own port must not be reachable from the internet. Otherwise, a visitor could make up addresses and avoid the limit.
+
+### Email
+
+The shop saves each email in its database, and a background job sends it. If the email server is down, the emails wait and are sent later. After a day the job gives up, because the links in them work for one day. A customer gets at most one email of each kind every five minutes.
+
+In both stacks, [Mailpit](https://mailpit.axllent.org) catches all emails and shows them on http://localhost:8025, so nothing reaches real people. It keeps them in memory only. To send real emails, change the settings under `Email`:
+
+| Setting | Meaning |
+| --- | --- |
+| `Host`, `Port` | The email server |
+| `UserName`, `Password` | Only for a server that needs them. The connection must be encrypted then. |
+| `From` | The sender of every email |
+| `ShopUrl` | The address of the UI, for the links in emails |
 
 ### Monitoring
 
@@ -143,6 +158,10 @@ The dashboard keeps everything in memory, up to a limit, and starts empty after 
 | `POST` | `/api/Account/register` | `firstName`, `email`, `password` |
 | `POST` | `/api/Account/login` | `email`, `password` |
 | `POST` | `/api/Account/logout` | none |
+| `POST` | `/api/Account/send-confirmation` | none |
+| `POST` | `/api/Account/confirm-email` | `accountId`, `token`, both from the emailed link |
+| `POST` | `/api/Account/forgot-password` | `email` |
+| `POST` | `/api/Account/reset-password` | `accountId`, `token`, both from the emailed link, and `password` |
 | `POST` | `/api/Basket` | none |
 | `PUT` | `/api/Basket` | `basketId`, `productId`, `quantity` to add |
 | `PUT` | `/api/Basket/{basketId}/items/{productId}` | `quantity`, the new number |
@@ -153,7 +172,7 @@ The dashboard keeps everything in memory, up to a limit, and starts empty after 
 | `GET` | `/api/Order` | none |
 | `GET` | `/api/Order/{id}` | none |
 
-Registering and signing in set a cookie, which browsers send by themselves. With `curl`, use `-c cookies.txt` to keep it and `-b cookies.txt` to send it. Everything except registering, signing in and out, and reading products needs it and returns `401` without it. The admin endpoints return `403` to customers. Registering always creates a customer. The API creates the admin at startup from the settings `Admin:Email` and `Admin:Password`, and has no admin without them.
+Registering and signing in set a cookie, which browsers send by themselves. With `curl`, use `-c cookies.txt` to keep it and `-b cookies.txt` to send it. Everything except registering, signing in and out, the emailed links and reading products needs it and returns `401` without it. The admin endpoints return `403` to customers. Asking for a new password always succeeds, so it doesn't tell whether an email has an account. A new password signs out the other devices within a minute. Registering always creates a customer. The API creates the admin at startup from the settings `Admin:Email` and `Admin:Password`, and has no admin without them.
 
 With `expectedTotal`, checkout buys nothing and returns `400` if the total is different, for example because a price has changed. The UI sends the total that is on screen.
 
@@ -169,7 +188,7 @@ Unknown IDs return `404`, and so do the IDs of someone else's basket or order. I
 | `product(id)` | One product with its price and stock |
 | `allProducts(first, after)` | For the admin: every product, on sale or not |
 | `discountTotal` | For the admin: the total of all discounts |
-| `me` | The signed-in customer's first name and email and whether they are an admin, or null |
+| `me` | The signed-in customer's first name and email, whether the email is confirmed and whether they are an admin, or null |
 | `openBasket` | The basket the customer is filling, or null |
 | `basket(id)` | A basket with its items, discount and total |
 | `order(id)` | One order |
@@ -195,7 +214,7 @@ All fields except `products`, `product` and `me` need a sign-in, and give an err
 
 ## UI
 
-The UI in `web` has screens for products, the basket, checkout, orders and signing in. Visitors can look at the products. When they add one to the basket, they sign in or register first, and the product is then added. It is built with React, TypeScript, Vite and TanStack Query. It reads through GraphQL and makes changes through REST.
+The UI in `web` has screens for products, the basket, checkout, orders, signing in and choosing a new password. Visitors can look at the products. When they add one to the basket, they sign in or register first, and the product is then added. It is built with React, TypeScript, Vite and TanStack Query. It reads through GraphQL and makes changes through REST.
 
 To work on it, install [Node.js 26](https://nodejs.org), keep the Docker Compose stack running for the API, and stop its `web` container to free port 3000:
 
@@ -222,7 +241,7 @@ dotnet test
 
 - **Unit tests** cover the domain rules for prices, stock, baskets and discounts.
 - **Integration tests** run the services and repositories together on EF Core's in-memory database, including the discount on a second purchase.
-- **API tests** start the real app and call its endpoints, with SQL Server and RabbitMQ in temporary containers ([Testcontainers](https://dotnet.testcontainers.org/)). They cover purchases, GraphQL queries, error responses, simultaneous requests, request limits, events, monitoring, the background jobs, and what works while the database or RabbitMQ is down.
+- **API tests** start the real app and call its endpoints, with SQL Server, RabbitMQ and an email server in temporary containers ([Testcontainers](https://dotnet.testcontainers.org/)). They cover purchases, GraphQL queries, error responses, simultaneous requests, request limits, events, emails, monitoring, the background jobs, and what works while the database or RabbitMQ is down.
 - **UI tests** (`npm test` in `web`) go through the screens with a stand-in for the API.
 - **The smoke test** (`scripts/smoke-test.sh`) is run separately, against the Docker Compose stack.
 
@@ -233,12 +252,12 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 ## Current limitations
 
 - Pictures can't be uploaded. A product has the address of its picture.
-- The shop can't send email, so emails are not confirmed and a forgotten password can't be reset.
-- Event consumers only log what they receive.
+- Customers get no email about their orders, and can't change their email address.
+- Most event consumers only log what they receive.
 
 ## Tech stack
 
-.NET 11, ASP.NET Core, ASP.NET Core Identity, Hot Chocolate (GraphQL), EF Core 11, SQL Server 2022, RabbitMQ, Rebus, xUnit, Moq, AwesomeAssertions, Testcontainers, React, TypeScript, Vite, TanStack Query, Vitest, Docker Compose, Terraform and GitHub Actions.
+.NET 11, ASP.NET Core, ASP.NET Core Identity, Hot Chocolate (GraphQL), EF Core 11, SQL Server 2022, RabbitMQ, Rebus, MailKit, Mailpit, xUnit, Moq, AwesomeAssertions, Testcontainers, React, TypeScript, Vite, TanStack Query, Vitest, Docker Compose, Terraform and GitHub Actions.
 
 ## License
 
