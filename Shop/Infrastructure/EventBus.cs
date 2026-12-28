@@ -81,6 +81,7 @@ public class EventBus(
             .Logging(l => l.MicrosoftExtensionsLogging(loggerFactory))
             .Transport(t => t.UseRabbitMq(rabbitMq.ConnectionString, "shop-events"))
             .Serialization(s => s.UseSystemTextJson(EventJson.Options))
+            .Options(o => o.EnableDiagnosticSources()) // for ShopMonitoring
             .Create();
 
         try

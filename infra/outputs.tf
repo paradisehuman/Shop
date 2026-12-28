@@ -17,3 +17,8 @@ output "rabbitmq_url" {
   description = "RabbitMQ management UI (guest / guest)."
   value       = "http://localhost:${docker_container.rabbitmq.ports[0].external}"
 }
+
+output "dashboard_url" {
+  description = "The monitoring dashboard. It asks for dashboard_token."
+  value       = "http://localhost:${docker_container.dashboard.ports[0].external}"
+}

@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Buys through the running Docker stack and checks sign-in, the admin, prices, price changes, quantities, stock, orders, errors, request limits, simultaneous requests and events.
+# Buys through the running Docker stack and checks sign-in, the admin, prices, price changes, quantities, stock, orders, errors, request limits, simultaneous requests, events and the monitoring.
 # It stops RabbitMQ for a moment, and restarts the API meanwhile, to check that the shop goes on and no event is lost.
 # Start the stack first: docker compose up --build -d
-# If you changed the admin's password, set ADMIN_PASSWORD here too.
+# If you changed the admin's password or the dashboard's token, set ADMIN_PASSWORD or DASHBOARD_TOKEN here too.
 # For the stack in infra/, set the prefix of its containers: CONTAINER_PREFIX=shop-tf- ./scripts/smoke-test.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 base="http://localhost:${SHOP_PORT:-8080}"
 web="http://localhost:${WEB_PORT:-3000}"
+dashboard="http://localhost:${DASHBOARD_PORT:-18888}"
 tag="smoke-$(date +%s)-$$"
 unknown="11111111-1111-1111-1111-111111111111"
 password=$(openssl rand -hex 16)
@@ -228,3 +229,12 @@ for _ in $(seq 21); do
   last_status=$(status -X POST -H "X-Forwarded-For: $address" -H 'Content-Type: application/json' -d '{"email":"nobody@example.com","password":"wrong"}' "$base/api/Account/login")
 done
 expect "status for the 21st sign-in from one address in a minute" "$last_status" 429
+
+# The API reports every few seconds.
+call -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"query":"query SmokeTest { products { nodes { id } } }"}' "$web/backend/graphql"
+for _ in $(seq 20); do
+  spans=$(curl -s -m 10 -H "x-api-key: ${DASHBOARD_TOKEN:-local-dashboard}" "$dashboard/api/telemetry/spans" | grep -cF 'POST /graphql SmokeTest' || true)
+  [ "$spans" = 1 ] && break
+  sleep 1
+done
+expect "the dashboard shows a request" "$spans" 1

@@ -33,6 +33,11 @@ resource "docker_image" "rabbitmq" {
   keep_locally = true
 }
 
+resource "docker_image" "dashboard" {
+  name         = "mcr.microsoft.com/dotnet/aspire-dashboard:13.6"
+  keep_locally = true
+}
+
 resource "docker_image" "api" {
   name = "${var.name}-api"
 
@@ -133,6 +138,9 @@ resource "docker_container" "api" {
     "ASPNETCORE_FORWARDEDHEADERS_ENABLED=true", # see compose.yaml
     "Admin__Email=admin@example.com",
     "Admin__Password=${var.admin_password}",
+    "OTEL_EXPORTER_OTLP_ENDPOINT=http://dashboard:18889", # the shop works without it
+    "OTEL_EXPORTER_OTLP_HEADERS=x-otlp-api-key=${var.dashboard_token}",
+    "OTEL_METRIC_EXPORT_INTERVAL=10000",
   ]
 
   networks_advanced {
@@ -156,6 +164,31 @@ resource "docker_container" "api" {
   # The API creates its queue when it starts, so a new, empty RabbitMQ needs a new API container.
   lifecycle {
     replace_triggered_by = [docker_container.rabbitmq.id]
+  }
+}
+
+# Shows what the API reports. It keeps that in memory only.
+resource "docker_container" "dashboard" {
+  name    = "${var.name}-dashboard"
+  image   = docker_image.dashboard.image_id
+  restart = "unless-stopped"
+
+  env = [
+    "DASHBOARD__FRONTEND__BROWSERTOKEN=${var.dashboard_token}",
+    "DASHBOARD__OTLP__AUTHMODE=ApiKey",
+    "DASHBOARD__OTLP__PRIMARYAPIKEY=${var.dashboard_token}",
+    "DASHBOARD__API__PRIMARYAPIKEY=${var.dashboard_token}",
+  ]
+
+  networks_advanced {
+    name    = docker_network.shop.id
+    aliases = ["dashboard"]
+  }
+
+  ports {
+    ip       = "127.0.0.1"
+    internal = 18888
+    external = var.dashboard_port
   }
 }
 
