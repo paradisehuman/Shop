@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { App } from './App'
 
-const lamp = { id: 'lamp', title: 'Lamp', description: 'Bright', picture: 'lamp.svg', price: 100, stock: 2 }
+const lamp = { id: 'lamp', title: 'Lamp', description: 'Bright', picture: 'lamp.svg', price: 100, stock: 2, isOnSale: true }
 
 const sara = { firstName: 'Sara', email: 'sara@example.com', password: 'correct horse' }
 const omar = { firstName: 'Omar', email: 'omar@example.com', password: 'battery staple' }
@@ -36,9 +36,11 @@ class FakeApi {
 
   private query(query: string) {
     const name = /query (\w+)/.exec(query)![1]
+    // A reserved item keeps the price of 100 that every test starts with.
+    const unitPrice = (isReserved: boolean) => (isReserved ? lamp.price : this.products[0].price)
     const items = (quantity: number, isReserved = true) =>
       quantity
-        ? [{ quantity, unitPrice: 100, isReserved, product: this.products[0], productId: lamp.id, productTitle: lamp.title }]
+        ? [{ quantity, unitPrice: unitPrice(isReserved), isReserved, product: this.products[0], productId: lamp.id, productTitle: lamp.title }]
         : []
 
     if (name === 'Products') {
@@ -55,7 +57,8 @@ class FakeApi {
       const open = Object.entries(this.baskets).find(([, b]) => b.owner === this.signedIn && b.status === 'ACTIVE')
       if (!open) return { data: { openBasket: null } }
       const [id, basket] = open
-      return { data: { openBasket: { id, totalPrice: basket.quantity * 100, items: items(basket.quantity, basket.isReserved) } } }
+      const totalPrice = basket.quantity * unitPrice(basket.isReserved)
+      return { data: { openBasket: { id, totalPrice, items: items(basket.quantity, basket.isReserved) } } }
     }
     const mine = this.orders.filter((order) => order.owner === this.signedIn)
     if (name === 'ActiveDiscount') {
@@ -99,13 +102,18 @@ class FakeApi {
       case 'POST /backend/checkout': {
         const basket = this.baskets[body.basketId]
         const discount = this.orders.some((order) => order.owner === basket.owner) ? 0.95 : 1
+        const price = basket.isReserved ? lamp.price : this.products[0].price
+        const totalPrice = basket.quantity * price * discount
+        if (Number(body.expectedTotal) !== totalPrice) {
+          return Response.json({ detail: 'The total has changed. Nothing was bought.' }, { status: 400 })
+        }
         basket.status = 'COMPLETED'
         const n = this.orders.length
         this.orders.push({
           ...basket,
           id: `order-${n}`,
           createdAt: `2026-12-${20 + n}T12:00:00Z`,
-          totalPrice: basket.quantity * 100 * discount,
+          totalPrice,
         })
         return Response.json('Purchase completed.')
       }
@@ -206,6 +214,35 @@ test.each([
 
   await user.click(screen.getByRole('button', { name: 'Remove Lamp' }))
   expect(await screen.findByText('Your basket is empty.')).toBeVisible()
+})
+
+test('a price that changes during checkout is shown before anything is bought', async () => {
+  abandonBasket(2)
+  const user = open('/checkout')
+  expect((await screen.findByText('You pay')).nextSibling).toHaveTextContent('$200.00')
+  api.products[0].price = 150
+
+  await user.click(screen.getByRole('button', { name: 'Complete purchase' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The total has changed. Nothing was bought.')
+  await waitFor(() => expect(screen.getByText('You pay').nextSibling).toHaveTextContent('$300.00'))
+  await user.click(screen.getByRole('button', { name: 'Complete purchase' }))
+  expect(await screen.findByText(/Purchase complete/)).toBeVisible()
+})
+
+test('a product that went off sale stops an abandoned basket, but not a reserved one', async () => {
+  abandonBasket(2)
+  api.products[0].isOnSale = false
+  const user = open('/basket')
+  expect(await screen.findByText('No longer on sale')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Go to checkout' })).toBeDisabled()
+
+  api.baskets['basket-0'].isReserved = true
+  await user.click(screen.getByRole('link', { name: 'Orders' }))
+  await user.click(screen.getByRole('link', { name: /^Basket/ }))
+
+  expect(await screen.findByRole('link', { name: 'Go to checkout' })).toBeVisible()
+  expect(screen.queryByText('No longer on sale')).not.toBeInTheDocument()
 })
 
 test('a basket in use says nothing about reservations', async () => {

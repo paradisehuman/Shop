@@ -52,13 +52,17 @@ An extra save in the middle of a use case would break this.
 
 Change the stock of a basket item only through `BasketItem.Reserve` and `Release`, which keep `IsReserved` in step. Returning the stock of a released item directly would count it twice.
 
+### Prices
+
+A basket holds an item's price for as long as it holds its stock. Calculate with `BasketItem.UnitPrice`, never with `BasketItem.Price` or `Product.Price`: it is the held price while the item is reserved, and the product's price otherwise. Products are taken off sale and never deleted. Lists for customers must filter on `IsOnSale`.
+
 ### Accounts
 
 ASP.NET Core Identity, in `Infrastructure/Identity`. An `Account` belongs to one `Customer`, and the domain knows only the customer.
 
 - The customer's ID comes only from `User.GetCustomerId()`, which reads the sign-in cookie. Never take it from a request.
 - Services get that ID and throw `NotFoundException` for someone else's basket or order, with the same message as for an unknown one.
-- Controllers for customers' own data need `[Authorize]`. GraphQL has no such attribute: a field that calls `GetCustomerId()` gives the error `NOT_SIGNED_IN` by itself.
+- Controllers for customers' own data need `[Authorize]`. GraphQL has no such attribute: a field that calls `GetCustomerId()` gives the error `NOT_SIGNED_IN` by itself, and one for the admin calls `RequireAdmin()`.
 - `[Authorize(Roles = Roles.Admin)]` is for managing the shop. `AdminSetup` creates the admin at startup from `Admin:Email` and `Admin:Password`, which only `compose.yaml` and `infra` set. Never make an admin of an existing account: emails are not confirmed.
 - `AccountService.RegisterAsync` saves the account, the customer and its events in the one save inside `UserManager.CreateAsync`.
 - `ShopDbContext` also stores the keys that protect the cookie. Without them, every new API container would sign everyone out.
@@ -80,7 +84,7 @@ Pitfalls:
 
 ### Errors
 
-Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain or services. `NotSignedInException` (401) comes from `GetCustomerId()`. `ApiExceptionHandler` turns all of these, and `DbUpdateConcurrencyException` (409), into problem details. Any other exception is a 500. Controllers don't catch exceptions.
+Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain or services. `NotSignedInException` (401) comes from `GetCustomerId()`, and `NotAllowedException` (403) from `RequireAdmin()`. `ApiExceptionHandler` turns all of these, and `DbUpdateConcurrencyException` (409), into problem details. Any other exception is a 500. Controllers don't catch exceptions.
 
 ### GraphQL
 

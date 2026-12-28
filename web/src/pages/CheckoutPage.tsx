@@ -68,7 +68,13 @@ function Checkout() {
       <ChangeError error={checkout.error} />
       <button
         type="button"
-        onClick={() => checkout.mutate(id, { onSuccess: () => navigate('/orders', { state: { purchased: true } }) })}
+        onClick={() =>
+          // The API refuses if the total is no longer the one on screen.
+          checkout.mutate(
+            { basketId: id, expectedTotal: total },
+            { onSuccess: () => navigate('/orders', { state: { purchased: true } }) },
+          )
+        }
       >
         Complete purchase
       </button>

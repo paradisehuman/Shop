@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -112,6 +113,9 @@ public class OutboxTests
         var basket = new Basket(Guid.NewGuid());
         basket.AddItem(product, 2).Reserve();
         basket.ReleaseItems();
+        basket.ReserveItems();
+        product.Update("picture", "Product", "Description", new Price(20m)); // the basket keeps the old price
+        product.PutOnSale(false);
         var discount = new Discount(0.05m, "5% off", basket.CustomerId);
         basket.ApplyDiscount(discount);
         discount.MarkAsUsed();
@@ -125,6 +129,16 @@ public class OutboxTests
             readBack.Payload.Should().Be(stored.Payload);
             readBack.OccurredOn.Should().Be(domainEvent.OccurredOn);
         }
+    }
+
+    [Fact]
+    public void ProductEventStoredBeforeIsOnSaleExisted_Should_BeOnSale()
+    {
+        var product = JsonSerializer.Deserialize<Product>(
+            """{"Id":"11111111-1111-1111-1111-111111111111","Picture":"p","Title":"t","Description":"d","Price":{"Value":1},"Stock":{"Quantity":1}}""",
+            EventJson.Options)!;
+
+        product.IsOnSale.Should().BeTrue();
     }
 
     private ShopDbContext CreateDb(params IInterceptor[] interceptors) =>

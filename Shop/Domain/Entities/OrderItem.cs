@@ -19,7 +19,7 @@ public class OrderItem
     {
         ProductId = item.Product.Id;
         ProductTitle = item.Product.Title;
-        UnitPrice = new Price(item.Price.Value);
+        UnitPrice = new Price(item.UnitPrice.Value);
         Quantity = item.Quantity;
     }
 }

@@ -7,8 +7,8 @@ Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design, 
 
 - **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock. Two customers can't both get the last item.
 - **Customers** register with an email and password. They reach only their own baskets, orders and discounts.
-- **The admin** adds the products and sees the total of all discounts.
-- **Baskets** belong to a customer and are locked once purchased. After 30 minutes without changes, a basket's stock goes back on sale. Its items stay, and checkout reserves them again if there is enough stock.
+- **The admin** adds, edits and restocks products, takes them off sale, and sees the total of all discounts.
+- **Baskets** belong to a customer and are locked once purchased. After 30 minutes without changes, a basket's stock goes back on sale. Its items stay, and checkout reserves them again if there is enough stock. A basket holds the price of an item for as long as it holds the stock, so a price change never surprises a customer who is shopping.
 - **Checkout** completes the basket, saves an order and gives the customer 5% off their next purchase. Each discount works once.
 - **Domain events**, such as `BasketCompletedEvent`, are saved with the change that caused them, then sent to RabbitMQ and handled by Rebus consumers. If RabbitMQ is down, they wait and are sent later. If one arrives twice, it is handled once.
 
@@ -39,7 +39,7 @@ To see a complete purchase, leave the stack running and use a second terminal:
 ./scripts/smoke-test.sh
 ```
 
-It creates a product as the admin, checks that nobody else can, registers two customers, buys twice, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back.
+It creates a product as the admin, checks that nobody else can, registers two customers, buys twice, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It changes a price while the product is in a basket and checks that the basket keeps the old one. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back.
 
 ### With Terraform
 
@@ -107,6 +107,9 @@ The reasons behind the design are in the [architecture decision record](docs/adr
 | Method | Path | Fields or parameters |
 | --- | --- | --- |
 | `POST` | `/api/Product` (admin only) | `picture`, `title`, `description`, `price`, `stock` |
+| `PUT` | `/api/Product/{id}` (admin only) | `picture`, `title`, `description`, `price` |
+| `POST` | `/api/Product/{id}/change-stock` (admin only) | `change`: how many to add, or to remove if it is negative |
+| `PUT` | `/api/Product/{id}/on-sale` (admin only) | `isOnSale` |
 | `POST` | `/api/Account/register` | `firstName`, `email`, `password` |
 | `POST` | `/api/Account/login` | `email`, `password` |
 | `POST` | `/api/Account/logout` | none |
@@ -115,11 +118,13 @@ The reasons behind the design are in the [architecture decision record](docs/adr
 | `DELETE` | `/api/Basket` | `basketId`, `productId` |
 | `GET` | `/api/Basket/get-basket-total-price` | `basketId` |
 | `GET` | `/api/Basket/get-all-discounted-prices` (admin only) | none |
-| `POST` | `/checkout` | `basketId` |
+| `POST` | `/checkout` | `basketId`, and optionally `expectedTotal` |
 | `GET` | `/api/Order` | none |
 | `GET` | `/api/Order/{id}` | none |
 
-Registering and signing in set a cookie, which browsers send by themselves. With `curl`, use `-c cookies.txt` to keep it and `-b cookies.txt` to send it. Everything except registering, signing in and out, and reading products needs it and returns `401` without it. The two admin endpoints return `403` to customers. Registering always creates a customer. The API creates the admin at startup from the settings `Admin:Email` and `Admin:Password`, and has no admin without them.
+Registering and signing in set a cookie, which browsers send by themselves. With `curl`, use `-c cookies.txt` to keep it and `-b cookies.txt` to send it. Everything except registering, signing in and out, and reading products needs it and returns `401` without it. The admin endpoints return `403` to customers. Registering always creates a customer. The API creates the admin at startup from the settings `Admin:Email` and `Admin:Password`, and has no admin without them.
+
+With `expectedTotal`, checkout buys nothing and returns `400` if the total is different, for example because a price has changed. The UI sends the total that is on screen.
 
 Unknown IDs return `404`, and so do the IDs of someone else's basket or order. Invalid values and broken rules, such as buying more than is in stock, return `400`. If two requests change the same product or basket at once, one succeeds and the other gets `409` and can try again. All of these use the standard [problem details](https://www.rfc-editor.org/rfc/rfc9457) format.
 
@@ -129,8 +134,10 @@ Unknown IDs return `404`, and so do the IDs of someone else's basket or order. I
 
 | Query | Returns |
 | --- | --- |
-| `products(first, after)` | Products by title, up to 50 per page |
+| `products(first, after)` | Products on sale by title, up to 50 per page |
 | `product(id)` | One product with its price and stock |
+| `allProducts(first, after)` | For the admin: every product, on sale or not |
+| `discountTotal` | For the admin: the total of all discounts |
 | `me` | The signed-in customer's first name and email and whether they are an admin, or null |
 | `openBasket` | The basket the customer is filling, or null |
 | `basket(id)` | A basket with its items, discount and total |
@@ -153,7 +160,7 @@ query {
 }
 ```
 
-All fields except `products`, `product` and `me` need a sign-in, and give an error with the code `NOT_SIGNED_IN` without one. An unknown ID gives that field an error with the code `NOT_FOUND`, and the other fields still return their data. The schema can be downloaded from `/graphql?sdl`.
+All fields except `products`, `product` and `me` need a sign-in, and give an error with the code `NOT_SIGNED_IN` without one. The admin fields give customers the code `NOT_ALLOWED`. An unknown ID gives that field an error with the code `NOT_FOUND`, and the other fields still return their data. The schema can be downloaded from `/graphql?sdl`.
 
 ## UI
 
@@ -195,7 +202,7 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 ## Current limitations
 
 - Abandoned baskets give their stock back, but the baskets themselves are never deleted.
-- The UI has no form for adding products. An admin can add the samples there, and others through the API.
+- The UI has no page for managing products yet. An admin can add the samples there, and does the rest through the API.
 - The shop can't send email, so emails are not confirmed and a forgotten password can't be reset.
 - Event consumers only log what they receive.
 - The inbox keeps one row per handled event, and nothing deletes old rows yet.
