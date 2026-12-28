@@ -12,7 +12,8 @@ public class CheckoutController(ICheckoutService checkoutService) : ControllerBa
     [HttpPost("checkout")]
     public async Task<IActionResult> Checkout(CheckoutRequest request)
     {
-        await checkoutService.CheckoutAsync(request.BasketId, User.GetCustomerId(), request.ExpectedTotal);
+        await checkoutService.CheckoutAsync(request.BasketId, User.GetCustomerId(), request.Address.ToAddress(),
+            request.ExpectedTotal);
 
         return Ok("Purchase completed and discount for next purchase granted.");
     }

@@ -63,7 +63,10 @@ Content-Type: application/json
 POST {{host}}/checkout
 Content-Type: application/json
 
-{ "basketId": "{{basketId}}" }
+{
+  "basketId": "{{basketId}}",
+  "address": { "name": "Sara Miller", "street": "12 Lake Road", "postalCode": "K1A 0B1", "city": "Ottawa", "country": "Canada" }
+}
 
 ### List the customer's orders
 GET {{host}}/api/Order

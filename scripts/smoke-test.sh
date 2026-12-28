@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Buys through the running Docker stack and checks sign-in, the admin, prices, price changes, quantities, stock, orders, errors, emails, request limits, simultaneous requests, events and the monitoring.
+# Buys through the running Docker stack and checks sign-in, the admin, prices, price changes, quantities, stock, orders, shipping, errors, emails, request limits, simultaneous requests, events and the monitoring.
 # It stops RabbitMQ for a moment, and restarts the API meanwhile, to check that the shop goes on and no event is lost.
 # Start the stack first: docker compose up --build -d
 # If you changed the admin's password or the dashboard's token, set ADMIN_PASSWORD or DASHBOARD_TOKEN here too.
@@ -15,6 +15,8 @@ tag="smoke-$(date +%s)-$$"
 unknown="11111111-1111-1111-1111-111111111111"
 password=$(openssl rand -hex 16)
 admin_password="${ADMIN_PASSWORD:-AdminPass@word}"
+# Where to send an order, as a part of the JSON for the checkout.
+to='"address":{"name":"Sara Miller","street":"12 Lake Road","postalCode":"K1A 0B1","city":"Ottawa","country":"Canada"}'
 
 # Prints the container of a service, for the docker commands below.
 container() {
@@ -80,7 +82,7 @@ expect() {
 buy() {
   basket=$(new_id /api/Basket '')
   send PUT /api/Basket "{\"basketId\":\"$basket\",\"productId\":\"$product\",\"quantity\":1}"
-  send POST /checkout "{\"basketId\":\"$basket\"}" >/dev/null
+  send POST /checkout "{\"basketId\":\"$basket\",$to}" >/dev/null
   total=$(call "$base/api/Basket/get-basket-total-price?basketId=$basket")
 }
 
@@ -145,7 +147,7 @@ expect "status for the customer's own order" "$(status "$base/api/Order/$order")
 racer=$(register racer)
 who=racer
 expect "status for someone else's order" "$(status "$base/api/Order/$order")" 404
-expect_post_status "status for buying someone else's basket" /checkout "{\"basketId\":\"$basket\"}" 404
+expect_post_status "status for buying someone else's basket" /checkout "{\"basketId\":\"$basket\",$to}" 404
 
 account phone login "{\"email\":\"shopper-$tag@example.com\",\"password\":\"$password\"}"
 who=phone
@@ -166,9 +168,10 @@ expect_post_status "status for using the link again" /api/Account/reset-password
 expect_post_status "status for the old password" /api/Account/login "$forgetful,\"password\":\"$password\"}" 400
 expect_post_status "status for the new password" /api/Account/login "$forgetful,\"password\":\"new-$password\"}" 200
 
-expect_post_status "status for unknown basket" /checkout "{\"basketId\":\"$unknown\"}" 404
+expect_post_status "status for unknown basket" /checkout "{\"basketId\":\"$unknown\",$to}" 404
 expect "status for unknown order" "$(status "$base/api/Order/$unknown")" 404
-expect_post_status "status for buying a basket twice" /checkout "{\"basketId\":\"$basket\"}" 400
+expect_post_status "status for a checkout without an address" /checkout "{\"basketId\":\"$basket\"}" 400
+expect_post_status "status for buying a basket twice" /checkout "{\"basketId\":\"$basket\",$to}" 400
 who=admin
 expect_post_status "status for negative price" /api/Product '{"picture":"p","title":"t","description":"d","price":-1,"stock":1}' 400
 expect_post_status "status for missing price" /api/Product '{"picture":"p","title":"t","description":"d","stock":1}' 400
@@ -192,8 +195,8 @@ expect "status for taking fewer of it" "$(quantity_status 2)" 200
 expect "stock after taking fewer" "$(query "SELECT Stock FROM Products WHERE Id='$changed'")" 3
 held_total() { call "$base/api/Basket/get-basket-total-price?basketId=$held"; }
 expect "total of a reserved item after a price change" "$(held_total)" 20
-expect_post_status "status for a checkout with another total" /checkout "{\"basketId\":\"$held\",\"expectedTotal\":30}" 400
-expect_post_status "status for buying a reserved item that went off sale" /checkout "{\"basketId\":\"$held\",\"expectedTotal\":20}" 200
+expect_post_status "status for a checkout with another total" /checkout "{\"basketId\":\"$held\",\"expectedTotal\":30,$to}" 400
+expect_post_status "status for buying a reserved item that went off sale" /checkout "{\"basketId\":\"$held\",\"expectedTotal\":20,$to}" 200
 expect "stock after restocking and that purchase" "$(query "SELECT Stock FROM Products WHERE Id='$changed'")" 3
 
 # Sends the same kind of request for every basket at once and counts how many succeed.
@@ -224,7 +227,7 @@ expect "stock of the last item" "$(query "SELECT Stock FROM Products WHERE Id='$
 
 basket=$(query "SELECT BasketId FROM BasketItem WHERE ProductId='$last'")
 checkouts=()
-for _ in $(seq 15); do checkouts+=("{\"basketId\":\"$basket\"}"); done
+for _ in $(seq 15); do checkouts+=("{\"basketId\":\"$basket\",$to}"); done
 winners=$(count_parallel_successes POST /checkout "${checkouts[@]}")
 expect "successful checkouts of one basket, of 15 at once" "$winners" 1
 expect "orders from those checkouts" "$(query "SELECT COUNT(*) FROM OrderItem i WHERE i.ProductId='$last'")" 1
@@ -252,15 +255,28 @@ handled=$(api_logs | grep -cF "Basket $basket for customer $customer has been co
 expect "times the event was handled after arriving twice" "$handled" 1
 
 # The customer confirmed their email before this purchase. The page with the orders shows the same short number.
-order=$(query "SELECT TOP 1 LOWER(LEFT(CONVERT(varchar(36), Id), 8)) FROM Orders WHERE CustomerId='$customer' ORDER BY CreatedAt DESC")
-order_email="query=to:shopper-$tag@example.com%20subject:$order"
-for _ in $(seq 30); do
-  emails=$(curl -s -m 10 "$mail/api/v1/search?$order_email" | grep -oE '"messages_count":[0-9]+' | cut -d: -f2 || true)
-  [ "${emails:-0}" != 0 ] && break
-  sleep 1
-done
-expect "emails about an order whose event arrived twice" "$emails" 1
+order=$(query "SELECT TOP 1 LOWER(CONVERT(varchar(36), Id)) FROM Orders WHERE CustomerId='$customer' ORDER BY CreatedAt DESC")
+order_email="query=to:shopper-$tag@example.com%20subject:${order%%-*}"
+# Argument: how many emails about the order to wait for. Prints how many there are.
+order_emails() {
+  local emails=0
+  for _ in $(seq 30); do
+    emails=$(curl -s -m 10 "$mail/api/v1/search?$order_email" | grep -oE '"messages_count":[0-9]+' | cut -d: -f2 || true)
+    [ "${emails:-0}" -ge "$1" ] && break
+    sleep 1
+  done
+  echo "$emails"
+}
+expect "emails about an order whose event arrived twice" "$(order_emails 1)" 1
 expect "total in that email" "$(curl -s -m 10 "$mail/view/latest.txt?$order_email" | grep -oE 'Total: .[0-9.]+')" 'Total: $95.00'
+
+expect_post_status "status for shipping an order as a customer" "/api/Order/$order/ship" '' 403
+who=admin
+send POST /graphql '{"query":"{ ordersToShip { nodes { address { street } } } }"}' | grep -F '12 Lake Road' >/dev/null
+expect_post_status "status for shipping an order as the admin" "/api/Order/$order/ship" '' 200
+expect_post_status "status for shipping it again" "/api/Order/$order/ship" '' 400
+who=shopper
+expect "emails after the order was shipped" "$(order_emails 2)" 2
 
 # From a made-up address, like the ones that nginx passes on, so that nobody else is refused afterwards.
 who=visitor

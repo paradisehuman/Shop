@@ -45,6 +45,15 @@ public class Query
         return await orderService.GetDiscountTotalAsync();
     }
 
+    [UsePaging]
+    [GraphQLDescription("For the admin: the orders that are not shipped yet, the oldest first.")]
+    public IQueryable<OrderView> GetOrdersToShip(ClaimsPrincipal user, ShopDbContext dbContext)
+    {
+        user.RequireAdmin();
+        return dbContext.Orders.Where(o => o.ShippedAt == null).OrderBy(o => o.CreatedAt).ThenBy(o => o.Id)
+            .Select(OrderView.Projection);
+    }
+
     [GraphQLDescription("The signed-in customer, or null.")]
     public async Task<AccountView?> GetMeAsync(ClaimsPrincipal user, ShopDbContext dbContext, CancellationToken cancellationToken)
     {

@@ -122,6 +122,7 @@ public class ApiTests(ShopApiFactory factory) : ApiTestBase(factory)
     [InlineData("/api/Product", """{ "picture": "p", "title": "t", "description": "d", "stock": 1 }""")]
     [InlineData("/api/Account/register", "{}")]
     [InlineData("/checkout", """{ "basketId": "not-an-id" }""")]
+    [InlineData("/checkout", """{ "basketId": "11111111-1111-1111-1111-111111111111" }""")]
     [InlineData("/checkout", "not json")]
     public async Task InvalidBody_Should_Return400(string path, string body)
     {

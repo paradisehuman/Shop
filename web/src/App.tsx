@@ -8,6 +8,7 @@ import { ConfirmEmailPage } from './pages/ConfirmEmailPage'
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
 import { ManagePage } from './pages/ManagePage'
 import { OrdersPage } from './pages/OrdersPage'
+import { OrdersToShipPage } from './pages/OrdersToShipPage'
 import { ProductsPage } from './pages/ProductsPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { SignInPage } from './pages/SignInPage'
@@ -37,6 +38,7 @@ export function App() {
               <Route path="/orders" element={<OrdersPage />} />
               <Route element={<AdminOnly />}>
                 <Route path="/manage" element={<ManagePage />} />
+                <Route path="/manage/orders" element={<OrdersToShipPage />} />
               </Route>
             </Route>
             <Route path="*" element={<NotFoundPage />} />
@@ -64,7 +66,19 @@ function SignedInOnly() {
 /** Goes inside SignedInOnly. The API checks the admin again. This only explains it. */
 function AdminOnly() {
   const { data: me } = useMe()
-  if (me?.isAdmin) return <Outlet />
+  if (me?.isAdmin) {
+    return (
+      <>
+        <nav aria-label="Manage">
+          <NavLink to="/manage" end>
+            Manage products
+          </NavLink>
+          <NavLink to="/manage/orders">Orders to send</NavLink>
+        </nav>
+        <Outlet />
+      </>
+    )
+  }
   return (
     <>
       <title>Only for the admin · Shop</title>

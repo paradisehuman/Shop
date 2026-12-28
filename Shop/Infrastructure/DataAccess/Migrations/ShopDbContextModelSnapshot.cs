@@ -16,7 +16,7 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228160540_AddEmails";
+    public override string LastMigrationId => "20261228174526_AddShipping";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -231,7 +231,18 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("CustomerId")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<byte[]>("RowVersion")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("rowversion");
+
+                b.Property<DateTimeOffset?>("ShippedAt")
+                    .HasColumnType("datetimeoffset");
+
                 b.HasKey("Id");
+
+                b.HasIndex("CreatedAt")
+                    .HasFilter("[ShippedAt] IS NULL");
 
                 b.ToTable("Orders");
             });
@@ -558,6 +569,46 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
                         b1.WithOwner()
                             .HasForeignKey("OrderId");
                     });
+
+                b.OwnsOne("Shop.Domain.ValueObjects.Address", "Address", b1 =>
+                    {
+                        b1.Property<Guid>("OrderId")
+                            .HasColumnType("uniqueidentifier");
+
+                        b1.Property<string>("City")
+                            .IsRequired()
+                            .HasMaxLength(200)
+                            .HasColumnType("nvarchar(200)");
+
+                        b1.Property<string>("Country")
+                            .IsRequired()
+                            .HasMaxLength(200)
+                            .HasColumnType("nvarchar(200)");
+
+                        b1.Property<string>("Name")
+                            .IsRequired()
+                            .HasMaxLength(200)
+                            .HasColumnType("nvarchar(200)");
+
+                        b1.Property<string>("PostalCode")
+                            .IsRequired()
+                            .HasMaxLength(200)
+                            .HasColumnType("nvarchar(200)");
+
+                        b1.Property<string>("Street")
+                            .IsRequired()
+                            .HasMaxLength(200)
+                            .HasColumnType("nvarchar(200)");
+
+                        b1.HasKey("OrderId");
+
+                        b1.ToTable("Orders");
+
+                        b1.WithOwner()
+                            .HasForeignKey("OrderId");
+                    });
+
+                b.Navigation("Address");
 
                 b.Navigation("TotalPrice")
                     .IsRequired();

@@ -115,6 +115,9 @@ nav {
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem;
+}
+
+.site-header nav {
   margin-left: auto;
 }
 
@@ -154,14 +157,14 @@ nav a[aria-current] {
 
 /* The name of the customer moves up next to the logo, and the menu gets its own row. */
 @media (max-width: 42rem) {
-  nav {
+  .site-header nav {
     order: 1;
     gap: 0.25rem 0;
     width: calc(100% + 1rem);
     margin-inline: -0.5rem;
   }
 
-  nav a {
+  .site-header nav a {
     padding-inline: 0.5rem;
   }
 
@@ -475,9 +478,24 @@ div.notice,
   width: 100%;
 }
 
-.split .card {
+.split > .card:last-child {
   position: sticky;
   top: 1.5rem;
+}
+
+/* The checkout has the address above the items, and the summary next to both. */
+.split .summary {
+  grid-area: 1 / 2 / span 2;
+}
+
+.address {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.address h2,
+.address label:nth-of-type(-n + 2),
+.address label:last-of-type {
+  grid-column: 1 / -1;
 }
 
 @media (max-width: 52rem) {
@@ -485,8 +503,12 @@ div.notice,
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .split .card {
+  .split > .card:last-child {
     position: static;
+  }
+
+  .split .summary {
+    grid-area: auto;
   }
 }
 
@@ -600,6 +622,10 @@ div.notice,
   padding-top: 0.75rem;
   border-top: 2px dashed var(--line);
   font-size: 1.125rem;
+}
+
+address {
+  font-style: normal;
 }
 
 /* Sign in */

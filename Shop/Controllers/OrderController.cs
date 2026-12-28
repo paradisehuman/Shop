@@ -22,4 +22,12 @@ public class OrderController(IOrderService orderService) : ControllerBase
         var orders = await orderService.GetCustomerOrdersAsync(User.GetCustomerId());
         return Ok(orders.Select(OrderResponse.From));
     }
+
+    [HttpPost("{id:guid}/ship")]
+    [Authorize(Roles = Roles.Admin)]
+    public async Task<IActionResult> Ship(Guid id)
+    {
+        await orderService.ShipAsync(id);
+        return Ok();
+    }
 }

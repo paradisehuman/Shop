@@ -22,7 +22,7 @@ public class OrderEmailTests
     [Fact]
     public void AnOrder_Should_RaiseAnEvent_WithItsId()
     {
-        var order = new Order(Guid.NewGuid(), [], new Price(0));
+        var order = new Order(Guid.NewGuid(), [], new Price(0), TestAddress.Home);
 
         order.Id.Should().NotBeEmpty();
         order.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<OrderCreatedEvent>()
@@ -53,6 +53,12 @@ public class OrderEmailTests
              Discount: -$124.75
              Total: $2,370.25
 
+             We will send it to:
+             Sara Miller
+             12 Lake Road
+             K1A 0B1 Ottawa
+             Canada
+
              All your orders are here:
              http://localhost:3000/orders
              """.ReplaceLineEndings("\n"));
@@ -68,16 +74,64 @@ public class OrderEmailTests
     }
 
     [Fact]
+    public async Task AnOlderOrder_Should_GetAnEmail_WithoutAnAddress()
+    {
+        var order = await BuyAsync(isConfirmed: true, paid: 25m, ("Lamp", 25m, 1));
+        _db.Orders.Attach(order);
+        _db.Entry(order).Reference(o => o.Address).CurrentValue = null; // from before the shop asked for it
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+
+        await SendAsync(order);
+
+        (await _db.Emails.SingleAsync()).Body.ReplaceLineEndings("\n").Should()
+            .Contain("Total: $25.00\n\nAll your orders").And.NotContain("send it to");
+    }
+
+    [Fact]
+    public async Task AShippedOrder_Should_GetAnEmail_WithTheItemsAndTheAddress()
+    {
+        var order = await BuyAsync(isConfirmed: true, paid: 50m, ("Lamp", 25m, 2));
+
+        await Emails().SendShippedAsync(order.Id);
+
+        var email = await _db.Emails.SingleAsync();
+        var number = order.Id.ToString()[..8];
+        email.To.Should().Be("sara@example.com");
+        email.Subject.Should().Be($"Your order {number} is on its way");
+        email.Body.ReplaceLineEndings("\n").Should().Be(
+            $"""
+             Hello,
+
+             your order {number} is on its way:
+
+             2 × Lamp
+
+             We sent it to:
+             Sara Miller
+             12 Lake Road
+             K1A 0B1 Ottawa
+             Canada
+
+             All your orders are here:
+             http://localhost:3000/orders
+             """.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
     public async Task AnUnconfirmedAddress_Should_GetNothing()
     {
         // It may be a typo, and would show the purchase to a stranger.
-        await SendAsync(await BuyAsync(isConfirmed: false, paid: 25m, ("Lamp", 25m, 1)));
+        var order = await BuyAsync(isConfirmed: false, paid: 25m, ("Lamp", 25m, 1));
+        await SendAsync(order);
+        await Emails().SendShippedAsync(order.Id);
 
         (await _db.Emails.AnyAsync()).Should().BeFalse();
     }
 
-    private Task SendAsync(Order order) =>
-        new OrderEmails(_db, Options.Create(new EmailOptions { ShopUrl = "http://localhost:3000/" })).SendConfirmationAsync(order.Id);
+    private Task SendAsync(Order order) => Emails().SendConfirmationAsync(order.Id);
+
+    private OrderEmails Emails() => new(_db, Options.Create(new EmailOptions { ShopUrl = "http://localhost:3000/" }));
 
     private async Task<Order> BuyAsync(bool isConfirmed, decimal paid, params (string Title, decimal Price, int Quantity)[] items)
     {
@@ -91,7 +145,7 @@ public class OrderEmailTests
             basket.AddItem(new Product(Guid.NewGuid(), "picture", title, "Description", new Price(price), new Stock(10)), quantity).Reserve();
         }
 
-        var order = new Order(customer.Id, basket.Items, new Price(paid));
+        var order = new Order(customer.Id, basket.Items, new Price(paid), TestAddress.Home);
         _db.Orders.Add(order);
         await _db.SaveChangesAsync();
         _db.ChangeTracker.Clear();

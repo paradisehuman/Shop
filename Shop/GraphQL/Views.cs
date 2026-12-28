@@ -51,14 +51,27 @@ public record BasketView(
 [GraphQLName("OrderItem")]
 public record OrderItemView(Guid ProductId, string ProductTitle, decimal UnitPrice, int Quantity);
 
+[GraphQLName("Address")]
+public record AddressView(string Name, string Street, string PostalCode, string City, string Country);
+
 [GraphQLName("Order")]
 public record OrderView(
     Guid Id,
     Guid CustomerId,
     DateTimeOffset CreatedAt,
     decimal TotalPrice,
+    [property: GraphQLDescription("Null for orders from before the shop asked for it.")] AddressView? Address,
+    [property: GraphQLDescription("Null while the order is being prepared.")] DateTimeOffset? ShippedAt,
     IReadOnlyList<OrderItemView> Items)
 {
-    internal static OrderView From(Order order) => new(order.Id, order.CustomerId, order.CreatedAt, order.TotalPrice.Value,
-        order.Items.Select(i => new OrderItemView(i.ProductId, i.ProductTitle, i.UnitPrice.Value, i.Quantity)).ToList());
+    /// <summary>For database queries, so only these columns are read.</summary>
+    internal static readonly Expression<Func<Order, OrderView>> Projection = o => new OrderView(
+        o.Id, o.CustomerId, o.CreatedAt, o.TotalPrice.Value,
+        o.Address == null
+            ? null
+            : new AddressView(o.Address.Name, o.Address.Street, o.Address.PostalCode, o.Address.City, o.Address.Country),
+        o.ShippedAt,
+        o.Items.Select(i => new OrderItemView(i.ProductId, i.ProductTitle, i.UnitPrice.Value, i.Quantity)).ToList());
+
+    internal static readonly Func<Order, OrderView> From = Projection.Compile();
 }

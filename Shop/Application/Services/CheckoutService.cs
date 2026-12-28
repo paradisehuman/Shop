@@ -1,12 +1,13 @@
 using Shop.Domain.Exceptions;
 using Shop.Application.Contracts;
 using Shop.Domain.Enums;
+using Shop.Domain.ValueObjects;
 
 namespace Shop.Application.Services;
 
 public class CheckoutService(IBasketService basketService, IOrderService orderService) : ICheckoutService
 {
-    public async Task CheckoutAsync(Guid basketId, Guid customerId, decimal? expectedTotal = null)
+    public async Task CheckoutAsync(Guid basketId, Guid customerId, Address address, decimal? expectedTotal = null)
     {
         var basket = basketService.GetBasket(basketId, customerId);
 
@@ -27,7 +28,7 @@ public class CheckoutService(IBasketService basketService, IOrderService orderSe
         }
 
         // CompletePurchase saves the order, the basket, the stock and both discounts in one transaction.
-        orderService.CreateOrder(basket, finalPrice);
+        orderService.CreateOrder(basket, finalPrice, address);
         await basketService.CompletePurchase(basketId, customerId);
     }
 }

@@ -121,7 +121,8 @@ public class OutboxTests
         discount.MarkAsUsed();
         basket.CompletePurchase();
 
-        var order = new Order(basket.CustomerId, basket.Items, basket.TotalPrice);
+        var order = new Order(basket.CustomerId, basket.Items, basket.TotalPrice, TestAddress.Home);
+        order.Ship();
 
         foreach (var domainEvent in basket.DomainEvents.Append(new DiscountCreatedEvent(discount)).Concat(order.DomainEvents))
         {

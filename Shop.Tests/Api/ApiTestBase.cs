@@ -19,6 +19,7 @@ public class ApiCollection : ICollectionFixture<ShopApiFactory>
 public abstract class ApiTestBase(ShopApiFactory factory)
 {
     protected const string Password = "correct horse";
+    protected static readonly AddressRequest Home = new("Sara Miller", "12 Lake Road", "K1A 0B1", "Ottawa", "Canada");
 
     protected ShopApiFactory Factory { get; } = factory;
     /// <summary>A visitor who is not signed in.</summary>
@@ -62,7 +63,7 @@ public abstract class ApiTestBase(ShopApiFactory factory)
         customer.PutAsJsonAsync($"/api/Basket/{basket}/items/{product}", new { quantity });
 
     protected static Task<HttpResponseMessage> CheckoutAsync(HttpClient customer, Guid basket, decimal? expectedTotal = null) =>
-        customer.PostAsJsonAsync("/checkout", new CheckoutRequest(basket, expectedTotal));
+        customer.PostAsJsonAsync("/checkout", new CheckoutRequest(basket, Home, expectedTotal));
 
     protected static async Task<Guid> BuyAsync(HttpClient customer, Guid product, int quantity)
     {

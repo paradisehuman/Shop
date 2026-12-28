@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Shop.Domain.Contracts;
 using Shop.Domain.Entities;
 using Shop.Domain.Events;
+using Shop.Domain.ValueObjects;
 using Shop.Infrastructure.Email;
 using Shop.Infrastructure.Identity;
 using Shop.Infrastructure.Inbox;
@@ -82,7 +83,7 @@ public class ShopDbContext : IdentityUserContext<Account, Guid>, IDataProtection
         modelBuilder.Ignore<DomainEvent>();
 
         // SQL Server changes this value on every update. A save fails if another request changed the row first.
-        foreach (var type in new[] { typeof(Product), typeof(Basket), typeof(Discount) })
+        foreach (var type in new[] { typeof(Product), typeof(Basket), typeof(Discount), typeof(Order) })
         {
             modelBuilder.Entity(type).Property<byte[]>("RowVersion").IsRowVersion();
         }
@@ -113,6 +114,18 @@ public class ShopDbContext : IdentityUserContext<Account, Guid>, IDataProtection
 
         modelBuilder.Entity<Order>()
             .OwnsOne(o => o.TotalPrice, p => { p.Property(x => x.Value).HasColumnName("TotalPrice").IsRequired(); });
+
+        modelBuilder.Entity<Order>().OwnsOne(o => o.Address, a =>
+        {
+            a.Property(x => x.Name).HasMaxLength(Address.MaxLength).IsRequired();
+            a.Property(x => x.Street).HasMaxLength(Address.MaxLength).IsRequired();
+            a.Property(x => x.PostalCode).HasMaxLength(Address.MaxLength).IsRequired();
+            a.Property(x => x.City).HasMaxLength(Address.MaxLength).IsRequired();
+            a.Property(x => x.Country).HasMaxLength(Address.MaxLength).IsRequired();
+        });
+
+        // For the admin's list. It holds only the few orders that are not shipped yet.
+        modelBuilder.Entity<Order>().HasIndex(o => o.CreatedAt).HasFilter("[ShippedAt] IS NULL");
 
         modelBuilder.Entity<Order>()
             .HasMany(o => o.Items)

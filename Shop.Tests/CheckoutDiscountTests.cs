@@ -120,7 +120,7 @@ public class CheckoutDiscountTests
         var saves = 0;
         _db.SavedChanges += (_, _) => saves++;
 
-        await _checkout.CheckoutAsync(basket.Id, customer.Id);
+        await _checkout.CheckoutAsync(basket.Id, customer.Id, TestAddress.Home);
 
         saves.Should().Be(1);
     }
@@ -146,7 +146,7 @@ public class CheckoutDiscountTests
         var (_, customer) = await SeedAsync();
         var basket = await CreateBasketAsync(customer);
 
-        var act = () => _checkout.CheckoutAsync(basket.Id, customer.Id);
+        var act = () => _checkout.CheckoutAsync(basket.Id, customer.Id, TestAddress.Home);
 
         await act.Should().ThrowAsync<BusinessRuleException>();
     }
@@ -164,7 +164,7 @@ public class CheckoutDiscountTests
             () => _baskets.AddItemToBasketAsync(unknown, customer.Id, product.Id, 1),
             () => _baskets.AddItemToBasketAsync(basket.Id, customer.Id, unknown, 1),
             () => _baskets.RemoveItemFromBasketAsync(basket.Id, customer.Id, unknown),
-            () => _checkout.CheckoutAsync(unknown, customer.Id),
+            () => _checkout.CheckoutAsync(unknown, customer.Id, TestAddress.Home),
             () => _orders.GetOrderAsync(unknown, customer.Id),
             () => _orders.GetCustomerOrdersAsync(unknown)
         ];
@@ -179,7 +179,7 @@ public class CheckoutDiscountTests
         var basket = await CreateBasketAsync(customer);
         await _baskets.AddItemToBasketAsync(basket.Id, customer.Id, product.Id, 1);
 
-        var act = () => _checkout.CheckoutAsync(basket.Id, Guid.NewGuid());
+        var act = () => _checkout.CheckoutAsync(basket.Id, Guid.NewGuid(), TestAddress.Home);
 
         await act.Should().ThrowAsync<NotFoundException>();
     }
@@ -242,7 +242,7 @@ public class CheckoutDiscountTests
     {
         var basket = await CreateBasketAsync(customer);
         await _baskets.AddItemToBasketAsync(basket.Id, customer.Id, product.Id, quantity);
-        await _checkout.CheckoutAsync(basket.Id, customer.Id);
+        await _checkout.CheckoutAsync(basket.Id, customer.Id, TestAddress.Home);
         return basket;
     }
 }

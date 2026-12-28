@@ -89,6 +89,8 @@ public class MonitoringTests : ApiTestBase, IAsyncLifetime
         await LoginAsync(customer, email, password + "?");
         await LoginAsync(customer, email, password);
         await QueryAsync(customer, "query Me { me { firstName } }");
+        await BuyAsync(customer, await CreateProductAsync(price: 10m, stock: 1), 1);
+        await customer.PostAsJsonAsync("/checkout", new CheckoutRequest(Guid.NewGuid(), Home)); // refused
         await customer.PostAsJsonAsync("/api/Account/forgot-password", new ForgotPasswordRequest(email));
         await FindAsync(a => a.Kind == ActivityKind.Consumer);
         await WaitUntilAsync(async () => (await Factory.ReadEmailsAsync(email)).Count == 2); // confirming, and the password
@@ -97,7 +99,7 @@ public class MonitoringTests : ApiTestBase, IAsyncLifetime
             .SelectMany(a => a.TagObjects.Concat(a.Events.SelectMany(e => e.Tags)).Select(t => $"{a.DisplayName}: {t.Key}={t.Value}"))
             .Concat(_logs.Items.ToList().Select(l => $"{l.FormattedMessage} {l.Exception}"));
 
-        string[] personal = [email, password, address];
+        string[] personal = [email, password, address, Home.Name, Home.Street];
         texts.Should().NotBeEmpty().And.NotContain(t => personal.Any(p => t.Contains(p, StringComparison.OrdinalIgnoreCase)));
     }
 

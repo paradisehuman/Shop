@@ -32,6 +32,7 @@ export function OrdersPage() {
       ) : (
         <ul className="orders">
           {orders.map((order) => {
+            const to = order.address
             const fullPrice = order.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
             return (
               <li key={order.id} className="card">
@@ -42,6 +43,7 @@ export function OrdersPage() {
                   <time className="muted" dateTime={order.createdAt}>
                     {dateTime(order.createdAt)}
                   </time>
+                  <p className="label">{order.shippedAt ? `Shipped ${dateTime(order.shippedAt)}` : 'Preparing'}</p>
                 </div>
                 <dl>
                   {order.items.map((item) => (
@@ -63,6 +65,11 @@ export function OrdersPage() {
                     <dd>{money(order.totalPrice)}</dd>
                   </div>
                 </dl>
+                {to && (
+                  <p className="muted">
+                    To {to.name}, {to.street}, {to.postalCode} {to.city}, {to.country}
+                  </p>
+                )}
               </li>
             )
           })}
