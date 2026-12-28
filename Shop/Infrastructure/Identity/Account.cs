@@ -8,4 +8,6 @@ public class Account : IdentityUser<Guid>
 {
     public Guid CustomerId { get; set; }
     public Customer Customer { get; set; } = null!;
+    /// <summary>Admins manage the shop. Only <see cref="AdminSetup"/> creates them.</summary>
+    public bool IsAdmin { get; set; }
 }

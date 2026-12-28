@@ -7,6 +7,7 @@ Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design, 
 
 - **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock. Two customers can't both get the last item.
 - **Customers** register with an email and password. They reach only their own baskets, orders and discounts.
+- **The admin** adds the products and sees the total of all discounts.
 - **Baskets** belong to a customer and are locked once purchased. After 30 minutes without changes, a basket's stock goes back on sale. Its items stay, and checkout reserves them again if there is enough stock.
 - **Checkout** completes the basket, saves an order and gives the customer 5% off their next purchase. Each discount works once.
 - **Domain events**, such as `BasketCompletedEvent`, are saved with the change that caused them, then sent to RabbitMQ and handled by Rebus consumers. If RabbitMQ is down, they wait and are sent later. If one arrives twice, it is handled once.
@@ -28,7 +29,9 @@ This starts the UI, the API, SQL Server and RabbitMQ, and creates the database. 
 | GraphQL editor | http://localhost:8080/graphql |
 | RabbitMQ management | http://localhost:15672 (`guest` / `guest`) |
 
-The shop is empty at first, and the UI offers to add sample products. If a port is taken, set `WEB_PORT`, `SHOP_PORT` or `RABBITMQ_UI_PORT`. How long a basket keeps its stock, and how often the app checks, are set under `BasketReservation` in [`appsettings.json`](Shop/appsettings.json). The passwords are defaults for local development only. `docker compose down` stops everything, and adding `-v` also deletes the database.
+The shop is empty at first. Sign in as the admin, with `admin@example.com` and `AdminPass@word`, and the UI offers to add sample products. To choose another password, set `ADMIN_PASSWORD` before the first start. The API uses it only when it creates the admin.
+
+If a port is taken, set `WEB_PORT`, `SHOP_PORT` or `RABBITMQ_UI_PORT`. How long a basket keeps its stock, and how often the app checks, are set under `BasketReservation` in [`appsettings.json`](Shop/appsettings.json). The passwords are defaults for local development only. `docker compose down` stops everything, and adding `-v` also deletes the database.
 
 To see a complete purchase, leave the stack running and use a second terminal:
 
@@ -36,7 +39,7 @@ To see a complete purchase, leave the stack running and use a second terminal:
 ./scripts/smoke-test.sh
 ```
 
-It creates a product, registers two customers, buys twice, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back.
+It creates a product as the admin, checks that nobody else can, registers two customers, buys twice, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back.
 
 ### With Terraform
 
@@ -52,7 +55,7 @@ terraform apply
 
 `terraform apply` shows what it will create and asks before doing it. After a code change, run it again to rebuild and replace only what changed. It has its own database, separate from the Compose one. `terraform destroy` removes everything it created, including that database.
 
-To use other ports, pass them as variables, for example `terraform apply -var web_port=3001`. The others are in [`variables.tf`](infra/variables.tf). Terraform keeps its state, including the database password, in plain text in `infra/terraform.tfstate`, which Git ignores.
+The admin is the same as with Docker Compose. To use other ports, pass them as variables, for example `terraform apply -var web_port=3001`. The others are in [`variables.tf`](infra/variables.tf). Terraform keeps its state, including the passwords, in plain text in `infra/terraform.tfstate`, which Git ignores.
 
 To run the smoke test against this stack, use `CONTAINER_PREFIX=shop-tf- ./scripts/smoke-test.sh` from the main folder.
 
@@ -103,7 +106,7 @@ The reasons behind the design are in the [architecture decision record](docs/adr
 
 | Method | Path | Fields or parameters |
 | --- | --- | --- |
-| `POST` | `/api/Product` | `picture`, `title`, `description`, `price`, `stock` |
+| `POST` | `/api/Product` (admin only) | `picture`, `title`, `description`, `price`, `stock` |
 | `POST` | `/api/Account/register` | `firstName`, `email`, `password` |
 | `POST` | `/api/Account/login` | `email`, `password` |
 | `POST` | `/api/Account/logout` | none |
@@ -111,12 +114,12 @@ The reasons behind the design are in the [architecture decision record](docs/adr
 | `PUT` | `/api/Basket` | `basketId`, `productId`, `quantity` |
 | `DELETE` | `/api/Basket` | `basketId`, `productId` |
 | `GET` | `/api/Basket/get-basket-total-price` | `basketId` |
-| `GET` | `/api/Basket/get-all-discounted-prices` | none |
+| `GET` | `/api/Basket/get-all-discounted-prices` (admin only) | none |
 | `POST` | `/checkout` | `basketId` |
 | `GET` | `/api/Order` | none |
 | `GET` | `/api/Order/{id}` | none |
 
-Registering and signing in set a cookie, which browsers send by themselves. With `curl`, use `-c cookies.txt` to keep it and `-b cookies.txt` to send it. Baskets, checkout and orders need it and return `401` without it. Products, and for now the discount total, are open to everyone.
+Registering and signing in set a cookie, which browsers send by themselves. With `curl`, use `-c cookies.txt` to keep it and `-b cookies.txt` to send it. Everything except registering, signing in and out, and reading products needs it and returns `401` without it. The two admin endpoints return `403` to customers. Registering always creates a customer. The API creates the admin at startup from the settings `Admin:Email` and `Admin:Password`, and has no admin without them.
 
 Unknown IDs return `404`, and so do the IDs of someone else's basket or order. Invalid values and broken rules, such as buying more than is in stock, return `400`. If two requests change the same product or basket at once, one succeeds and the other gets `409` and can try again. All of these use the standard [problem details](https://www.rfc-editor.org/rfc/rfc9457) format.
 
@@ -128,7 +131,7 @@ Unknown IDs return `404`, and so do the IDs of someone else's basket or order. I
 | --- | --- |
 | `products(first, after)` | Products by title, up to 50 per page |
 | `product(id)` | One product with its price and stock |
-| `me` | The signed-in customer's first name and email, or null |
+| `me` | The signed-in customer's first name and email and whether they are an admin, or null |
 | `openBasket` | The basket the customer is filling, or null |
 | `basket(id)` | A basket with its items, discount and total |
 | `order(id)` | One order |
@@ -192,7 +195,7 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 ## Current limitations
 
 - Abandoned baskets give their stock back, but the baskets themselves are never deleted.
-- Anyone can add products and see the total of all discounts. There is no admin yet.
+- The UI has no form for adding products. An admin can add the samples there, and others through the API.
 - The shop can't send email, so emails are not confirmed and a forgotten password can't be reset.
 - Event consumers only log what they receive.
 - The inbox keeps one row per handled event, and nothing deletes old rows yet.

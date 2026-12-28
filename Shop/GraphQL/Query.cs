@@ -30,8 +30,9 @@ public class Query
         if (!user.IsSignedIn()) return null;
 
         var customerId = user.GetCustomerId();
+        var isAdmin = user.IsInRole(Roles.Admin); // from the cookie, like in the controllers
         return await dbContext.Users.Where(a => a.CustomerId == customerId)
-            .Select(a => new AccountView(a.Customer.FirstName, a.Email!))
+            .Select(a => new AccountView(a.Customer.FirstName, a.Email!, isAdmin))
             .FirstOrDefaultAsync(cancellationToken);
     }
 

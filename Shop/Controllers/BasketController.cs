@@ -37,7 +37,7 @@ public class BasketController(IBasketService basketService) : ControllerBase
         return Ok(basketService.GetBasketTotalPrice(basketId, User.GetCustomerId()));
     }
     
-    [AllowAnonymous]
+    [Authorize(Roles = Roles.Admin)]
     [HttpGet("get-all-discounted-prices")]
     public ActionResult<decimal> GetAllDiscountPrices()
     {

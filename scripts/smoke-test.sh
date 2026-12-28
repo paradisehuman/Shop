@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Buys through the running Docker stack and checks sign-in, prices, stock, orders, errors, simultaneous requests and events.
+# Buys through the running Docker stack and checks sign-in, the admin, prices, stock, orders, errors, simultaneous requests and events.
 # It stops RabbitMQ for a moment to check that no event is lost.
 # Start the stack first: docker compose up --build -d
+# If you changed the admin's password, set ADMIN_PASSWORD here too.
 # For the stack in infra/, set the prefix of its containers: CONTAINER_PREFIX=shop-tf- ./scripts/smoke-test.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -11,6 +12,7 @@ web="http://localhost:${WEB_PORT:-3000}"
 tag="smoke-$(date +%s)-$$"
 unknown="11111111-1111-1111-1111-111111111111"
 password=$(openssl rand -hex 16)
+admin_password="${ADMIN_PASSWORD:-AdminPass@word}"
 
 # Prints the container of a service, for the docker commands below.
 container() {
@@ -18,7 +20,7 @@ container() {
 }
 api_logs() { docker logs "$(container api)" 2>&1; }
 
-# One cookie file per customer. $who is the one who sends the requests, and a visitor has no cookie.
+# One cookie file per account. $who is the one who sends the requests, and a visitor has no cookie.
 cookies=$(mktemp -d)
 trap 'rm -r "$cookies"' EXIT
 touch "$cookies/visitor"
@@ -92,12 +94,22 @@ call -o /dev/null "$base/swagger/v1/swagger.json"
 expect "status for a page of the UI" "$(status "$web/basket")" 200
 expect "status for the API through the UI" "$(status "$web/backend/graphql?sdl")" 200
 
+account admin login "{\"email\":\"admin@example.com\",\"password\":\"$admin_password\"}"
+discounts="$base/api/Basket/get-all-discounted-prices"
+new_product='{"picture":"p","title":"t","description":"d","price":1,"stock":1}'
+expect_post_status "status for adding a product without a sign-in" /api/Product "$new_product" 401
+expect "status for the discount total without a sign-in" "$(status "$discounts")" 401
+who=admin
+expect "status for the discount total as the admin" "$(status "$discounts")" 200
 product=$(new_id /api/Product "{\"picture\":\"p\",\"title\":\"$tag\",\"description\":\"d\",\"price\":100,\"stock\":10}")
+who=visitor
 expect_post_status "status for a basket without a sign-in" /api/Basket '' 401
 expect "status for orders without a sign-in" "$(status "$base/api/Order")" 401
 
 customer=$(register shopper)
 who=shopper
+expect_post_status "status for adding a product as a customer" /api/Product "$new_product" 403
+expect "status for the discount total as a customer" "$(status "$discounts")" 403
 
 buy; expect "first purchase total" "$total" 100
 buy; expect "second purchase total (5% off)" "$total" 95
@@ -121,8 +133,10 @@ who=shopper
 expect_post_status "status for unknown basket" /checkout "{\"basketId\":\"$unknown\"}" 404
 expect "status for unknown order" "$(status "$base/api/Order/$unknown")" 404
 expect_post_status "status for buying a basket twice" /checkout "{\"basketId\":\"$basket\"}" 400
+who=admin
 expect_post_status "status for negative price" /api/Product '{"picture":"p","title":"t","description":"d","price":-1,"stock":1}' 400
 expect_post_status "status for missing price" /api/Product '{"picture":"p","title":"t","description":"d","stock":1}' 400
+who=shopper
 expect_event "event was consumed" 15
 
 # Sends the same kind of request for every basket at once and counts how many succeed.
@@ -139,6 +153,7 @@ count_parallel_successes() {
   rm -r "$dir"
 }
 
+who=admin
 last=$(new_id /api/Product "{\"picture\":\"p\",\"title\":\"last-$tag\",\"description\":\"d\",\"price\":100,\"stock\":1}")
 who=racer
 adds=()

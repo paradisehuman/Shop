@@ -75,13 +75,16 @@ export function ProductsPage() {
 }
 
 function EmptyShop() {
+  const { data: me } = useMe()
   const addSamples = useAddSampleProducts()
   return (
     <div className="empty">
-      <p>The shop has no products yet.</p>
-      <button type="button" disabled={addSamples.isPending} onClick={() => addSamples.mutate()}>
-        {addSamples.isPending ? 'Adding…' : 'Add sample products'}
-      </button>
+      <p>The shop has no products yet.{!me?.isAdmin && ' An admin can add some.'}</p>
+      {me?.isAdmin && (
+        <button type="button" disabled={addSamples.isPending} onClick={() => addSamples.mutate()}>
+          {addSamples.isPending ? 'Adding…' : 'Add sample products'}
+        </button>
+      )}
       <ChangeError error={addSamples.error} />
     </div>
   )

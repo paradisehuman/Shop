@@ -1,7 +1,9 @@
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
+using Shop.Controllers;
 using Shop.Infrastructure.DataAccess;
 using Testcontainers.MsSql;
 using Testcontainers.RabbitMq;
@@ -11,6 +13,10 @@ namespace Shop.Tests.Api;
 /// <summary>Starts the real app against SQL Server and RabbitMQ in containers. Needs Docker.</summary>
 public class ShopApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
+    private const string AdminEmail = "admin@example.com";
+    private const string AdminPassword = "only for these tests";
+    private HttpClient? _admin;
+
     private readonly MsSqlContainer _sqlServer =
         new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
 
@@ -27,8 +33,20 @@ public class ShopApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("ConnectionStrings:DefaultConnection", database.ConnectionString);
         builder.UseSetting("Database:MigrateOnStartup", "true");
         builder.UseSetting("BasketReservation:CheckInterval", "00:00:01");
+        builder.UseSetting("Admin:Email", AdminEmail);
+        builder.UseSetting("Admin:Password", AdminPassword);
         builder.UseSetting("RabbitMqOptions:Host", _rabbitMq.Hostname);
         builder.UseSetting("RabbitMqOptions:Port", _rabbitMq.GetMappedPublicPort(5672).ToString());
+    }
+
+    /// <summary>The admin that the app creates at startup, signed in once for all tests.</summary>
+    public async Task<HttpClient> GetAdminAsync()
+    {
+        if (_admin is not null) return _admin;
+
+        var admin = CreateClient();
+        (await admin.PostAsJsonAsync("/api/Account/login", new LoginRequest(AdminEmail, AdminPassword))).EnsureSuccessStatusCode();
+        return _admin = admin;
     }
 
     public async Task<T> QueryAsync<T>(Func<ShopDbContext, Task<T>> query)

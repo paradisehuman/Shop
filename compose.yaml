@@ -16,6 +16,9 @@ services:
       ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=ShopDb;User Id=SA;Password=${MSSQL_SA_PASSWORD:-MyPass@word};TrustServerCertificate=true"
       RabbitMqOptions__Host: rabbitmq
       Database__MigrateOnStartup: "true"
+      # Created when the API first starts. The password is a local development default only.
+      Admin__Email: admin@example.com
+      Admin__Password: "${ADMIN_PASSWORD:-AdminPass@word}"
     depends_on:
       sqlserver:
         condition: service_healthy
