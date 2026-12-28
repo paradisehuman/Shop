@@ -1,23 +1,19 @@
 using ChilliCream.Nitro.App;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Rebus.Config;
-using Rebus.Serialization.Json;
 using Shop.Application.Contracts;
 using Shop.Application.Services;
 using Shop.Domain.Contracts;
-using Shop.Domain.Events.Basket;
-using Shop.Domain.Events.Customer;
-using Shop.Domain.Events.Discount;
-using Shop.Domain.Events.Product;
-using Shop.Domain.Events.Stock;
 using Shop.GraphQL;
 using Shop.Infrastructure;
 using Shop.Infrastructure.Baskets;
 using Shop.Infrastructure.Cleanup;
 using Shop.Infrastructure.Contracts;
 using Shop.Infrastructure.DataAccess;
+using Shop.Infrastructure.Health;
 using Shop.Infrastructure.Identity;
 using Shop.Infrastructure.Inbox;
 using Shop.Infrastructure.Options;
@@ -69,6 +65,14 @@ builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
         options.ExpireTimeSpan = TimeSpan.FromDays(14);
     });
 builder.Services.AddAuthorization();
+
+builder.Services.AddOptions<RequestLimitsOptions>()
+    .BindConfiguration("RequestLimits")
+    .Validate(o => o.SignInsPerMinute > 0 && o.RequestsPerMinute > 0,
+        "RequestLimits needs SignInsPerMinute and RequestsPerMinute above zero.")
+    .ValidateOnStart();
+builder.Services.AddRateLimiter(RequestLimits.Configure);
+
 builder.Services.AddOptions<AdminOptions>().BindConfiguration("Admin");
 builder.Services.AddScoped<AdminSetup>();
 builder.Services.AddDataProtection().SetApplicationName("Shop").PersistKeysToDbContext<ShopDbContext>();
@@ -109,23 +113,15 @@ var rabbitMq = builder.Configuration.GetSection("RabbitMqOptions").Get<RabbitMqO
                ?? throw new InvalidOperationException("RabbitMqOptions is not configured.");
 
 builder.Services.AutoRegisterHandlersFromAssemblyOf<Program>();
-builder.Services.AddRebus(
-    configure => configure
-        .Transport(t => t.UseRabbitMq(rabbitMq.ConnectionString, "shop-events"))
-        .Serialization(s => s.UseSystemTextJson(EventJson.Options)),
-    onCreated: async bus =>
-    {
-        await bus.Subscribe<CustomerCreatedEvent>();
-        await bus.Subscribe<ProductCreatedEvent>();
-        await bus.Subscribe<ProductStockUpdatedEvent>();
-        await bus.Subscribe<BasketCreatedEvent>();
-        await bus.Subscribe<BasketItemAddedEvent>();
-        await bus.Subscribe<BasketItemRemovedEvent>();
-        await bus.Subscribe<BasketItemsReleasedEvent>();
-        await bus.Subscribe<DiscountAppliedEvent>();
-        await bus.Subscribe<DiscountCreatedEvent>();
-        await bus.Subscribe<BasketCompletedEvent>();
-    });
+builder.Services.AddSingleton(rabbitMq)
+    .AddSingleton<EventBus>()
+    .AddHostedService(services => services.GetRequiredService<EventBus>());
+
+// The checks must answer well before Docker gives up on them.
+var healthCheckTimeout = TimeSpan.FromSeconds(3);
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("database", timeout: healthCheckTimeout)
+    .AddCheck<EventsHealthCheck>("events", timeout: healthCheckTimeout);
 
 var app = builder.Build();
 
@@ -149,9 +145,12 @@ app.UseSwaggerUI();
 app.UseHttpsRedirection();
 
 app.UseAuthentication();
+app.UseRateLimiter(); // after the sign-in is known, because customers have their own limit
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHealthChecks("/health", new HealthCheckOptions { ResponseWriter = HealthResponse.WriteAsync })
+    .DisableRateLimiting();
 app.MapGraphQL().WithOptions(options =>
 {
     // Serve the query editor from the app itself instead of ChilliCream's CDN.

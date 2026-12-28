@@ -20,4 +20,7 @@ RUN dotnet publish "Shop.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseA
 FROM base AS final
 WORKDIR /app
 COPY --from=publish /app/publish .
+# compose.yaml and infra wait for this before they start the UI. The image has no curl, but bash can open a connection.
+HEALTHCHECK --start-period=120s --start-interval=1s --interval=10s --timeout=5s --retries=3 \
+    CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"]
 ENTRYPOINT ["dotnet", "Shop.dll"]

@@ -61,8 +61,9 @@ resource "docker_image" "web" {
 # Containers. The network aliases are the host names that the containers use for each other.
 
 resource "docker_container" "sqlserver" {
-  name  = "${var.name}-sqlserver"
-  image = docker_image.sqlserver.image_id
+  name    = "${var.name}-sqlserver"
+  image   = docker_image.sqlserver.image_id
+  restart = "unless-stopped"
 
   env = [
     "ACCEPT_EULA=Y",
@@ -93,8 +94,9 @@ resource "docker_container" "sqlserver" {
 }
 
 resource "docker_container" "rabbitmq" {
-  name  = "${var.name}-rabbitmq"
-  image = docker_image.rabbitmq.image_id
+  name    = "${var.name}-rabbitmq"
+  image   = docker_image.rabbitmq.image_id
+  restart = "unless-stopped"
 
   networks_advanced {
     name    = docker_network.shop.id
@@ -120,13 +122,15 @@ resource "docker_container" "rabbitmq" {
 }
 
 resource "docker_container" "api" {
-  name  = "${var.name}-api"
-  image = docker_image.api.image_id
+  name    = "${var.name}-api"
+  image   = docker_image.api.image_id
+  restart = "unless-stopped"
 
   env = [
     "ConnectionStrings__DefaultConnection=Server=sqlserver,1433;Database=ShopDb;User Id=SA;Password=${var.sql_password};TrustServerCertificate=true",
     "RabbitMqOptions__Host=rabbitmq",
     "Database__MigrateOnStartup=true",
+    "ASPNETCORE_FORWARDEDHEADERS_ENABLED=true", # see compose.yaml
     "Admin__Email=admin@example.com",
     "Admin__Password=${var.admin_password}",
   ]
@@ -142,6 +146,10 @@ resource "docker_container" "api" {
     external = var.api_port
   }
 
+  # Terraform goes on to the UI only when the API is healthy. The check is in its Dockerfile.
+  wait         = true
+  wait_timeout = 180
+
   # The API finds these by host name, so Terraform can't see the dependency itself.
   depends_on = [docker_container.sqlserver, docker_container.rabbitmq]
 
@@ -152,8 +160,9 @@ resource "docker_container" "api" {
 }
 
 resource "docker_container" "web" {
-  name  = "${var.name}-web"
-  image = docker_image.web.image_id
+  name    = "${var.name}-web"
+  image   = docker_image.web.image_id
+  restart = "unless-stopped"
 
   networks_advanced {
     name    = docker_network.shop.id

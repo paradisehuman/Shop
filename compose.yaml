@@ -1,21 +1,26 @@
 services:
   web:
     build: ./web
+    restart: unless-stopped
     ports:
       - "127.0.0.1:${WEB_PORT:-3000}:8080"
     depends_on:
-      - api
+      api:
+        condition: service_healthy # see the HEALTHCHECK in its Dockerfile
 
   api:
     build:
       context: .
       dockerfile: Shop/Dockerfile
+    restart: unless-stopped
     ports:
       - "127.0.0.1:${SHOP_PORT:-8080}:8080"
     environment:
       ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=ShopDb;User Id=SA;Password=${MSSQL_SA_PASSWORD:-MyPass@word};TrustServerCertificate=true"
       RabbitMqOptions__Host: rabbitmq
       Database__MigrateOnStartup: "true"
+      # Believes the visitor's address that nginx sends. So don't let the internet reach this port directly.
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
       # Created when the API first starts. The password is a local development default only.
       Admin__Email: admin@example.com
       Admin__Password: "${ADMIN_PASSWORD:-AdminPass@word}"
@@ -28,6 +33,7 @@ services:
   sqlserver:
     image: mcr.microsoft.com/mssql/server:2022-latest
     platform: linux/amd64 # no arm64 build; Docker Desktop emulates it on Apple silicon
+    restart: unless-stopped
     environment:
       ACCEPT_EULA: "Y"
       # Local development default only.
@@ -43,6 +49,7 @@ services:
 
   rabbitmq:
     image: rabbitmq:3-management
+    restart: unless-stopped
     ports:
       - "127.0.0.1:${RABBITMQ_UI_PORT:-15672}:15672"
     healthcheck:
