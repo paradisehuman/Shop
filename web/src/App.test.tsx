@@ -943,6 +943,7 @@ test('a new customer is reminded to confirm their email until they do', async ()
   await user.type(screen.getByLabelText('Password'), 'long enough')
   await user.click(screen.getByRole('button', { name: 'Create account' }))
   expect(await screen.findByText(/link we sent to lena@example.com/)).toBeVisible()
+  expect(screen.getByText(/After that, you also get an email about every order/)).toBeVisible()
   expect(await addButton()).toBeEnabled()
 
   const later = openLink()

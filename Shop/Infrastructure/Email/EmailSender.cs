@@ -13,7 +13,7 @@ public class EmailSender(ShopDbContext dbContext, IOptions<EmailOptions> options
 {
     private const int BatchSize = 50;
 
-    /// <summary>The links in emails work for a day, so a later email would be useless.</summary>
+    /// <summary>The links in emails work for a day. What someone bought is also on the page with their orders.</summary>
     private static readonly TimeSpan GiveUpAfter = TimeSpan.FromDays(1);
 
     private static readonly TimeSpan FirstWait = TimeSpan.FromMinutes(5);

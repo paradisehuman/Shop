@@ -5,6 +5,7 @@ using Rebus.ServiceProvider;
 using Shop.Domain.Events.Basket;
 using Shop.Domain.Events.Customer;
 using Shop.Domain.Events.Discount;
+using Shop.Domain.Events.Order;
 using Shop.Domain.Events.Product;
 using Shop.Domain.Events.Stock;
 using Shop.Infrastructure.Options;
@@ -108,5 +109,6 @@ public class EventBus(
         await bus.Subscribe<DiscountAppliedEvent>();
         await bus.Subscribe<DiscountCreatedEvent>();
         await bus.Subscribe<BasketCompletedEvent>();
+        await bus.Subscribe<OrderCreatedEvent>();
     }
 }
