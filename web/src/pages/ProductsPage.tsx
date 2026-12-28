@@ -32,6 +32,12 @@ export function ProductsPage() {
   return (
     <>
       <title>Products · Shop</title>
+      {(!data || products.length > 0) && (
+        <div className="banner">
+          <p className="welcome">Welcome to the shop</p>
+          <p>Good things for your home and your desk.</p>
+        </div>
+      )}
       <h1>Products</h1>
       {error ? (
         <LoadError error={error} onRetry={refetch} />

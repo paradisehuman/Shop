@@ -106,6 +106,8 @@ Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain
 - The browser calls `/backend/...`, which Vite (development) and nginx (compose) forward to the API without the prefix. The prefix keeps the UI's `/checkout` page apart from the API's `/checkout`.
 - The admin's changes to products all go through `useChangeProduct`, so the "Manage" page has one result to show at a time.
 - `afterDiscount` in `money.ts` must round like the stored order total.
+- The colours are at the top of `styles.css`, each with a light and a dark value. `--accent` is only for things people can click.
+- A product's background comes from its title (`tileOf` in `tile.ts`) and has navy on top in dark mode too. Show products with `ProductPicture`, so that they look the same everywhere.
 
 ### Terraform
 

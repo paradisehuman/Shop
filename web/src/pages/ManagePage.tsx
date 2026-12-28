@@ -41,14 +41,16 @@ export function ManagePage() {
       )}
       {products && (
         <>
-          {discounts.data !== undefined && (
-            <p>
-              Discounts given so far: <strong>{money(discounts.data)}</strong>
-            </p>
-          )}
-          <button type="button" disabled={change.isPending} onClick={() => openForm('new')}>
-            Add product
-          </button>
+          <div className="toolbar">
+            {discounts.data !== undefined && (
+              <p>
+                Discounts given so far: <strong>{money(discounts.data)}</strong>
+              </p>
+            )}
+            <button type="button" disabled={change.isPending} onClick={() => openForm('new')}>
+              Add product
+            </button>
+          </div>
           {products.length === 0 ? (
             <p>The shop has no products yet.</p>
           ) : (
@@ -131,12 +133,12 @@ function ProductRow({ product, isPending, onChange, onEdit }: RowProps) {
       <ProductPicture title={title} picture={picture} />
       <div>
         <h2>{title}</h2>
-        <p className="facts muted">
-          <span>{money(price)}</span>
-          <span>{stock} in stock</span>
-          {!isOnSale && <span className="last">Off sale</span>}
-        </p>
+        {!isOnSale && <p className="label">Off sale</p>}
       </div>
+      <p className="facts">
+        <span>{money(price)}</span>
+        <span>{stock} in stock</span>
+      </p>
       <div className="actions">
         <form onSubmit={changeStock}>
           <input
@@ -149,19 +151,19 @@ function ProductRow({ product, isPending, onChange, onEdit }: RowProps) {
             aria-label={`How many to add to or remove from the stock of ${title}`}
             required
           />
-          <button className="secondary" disabled={isPending} aria-label={`Add stock for ${title}`}>
+          <button className="quiet" disabled={isPending} aria-label={`Add stock for ${title}`}>
             Add stock
           </button>
-          <button className="secondary" disabled={isPending} value="remove" aria-label={`Remove stock for ${title}`}>
+          <button className="quiet" disabled={isPending} value="remove" aria-label={`Remove stock for ${title}`}>
             Remove stock
           </button>
         </form>
-        <button type="button" className="secondary" disabled={isPending} aria-label={`Edit ${title}`} onClick={onEdit}>
+        <button type="button" className="quiet" disabled={isPending} aria-label={`Edit ${title}`} onClick={onEdit}>
           Edit
         </button>
         <button
           type="button"
-          className="secondary"
+          className="quiet"
           disabled={isPending}
           aria-label={isOnSale ? `Take ${title} off sale` : `Put ${title} back on sale`}
           onClick={() => onChange({ type: 'sale', id, title, isOnSale: !isOnSale })}

@@ -70,6 +70,7 @@ function Header() {
   return (
     <header className="site-header">
       <Link to="/" className="brand">
+        <img src="/favicon.svg" alt="" />
         Shop
       </Link>
       <nav aria-label="Main">
@@ -86,7 +87,7 @@ function Header() {
       {me && (
         <div className="account">
           <span className="muted">{me.firstName}</span>
-          <button type="button" className="secondary" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
+          <button type="button" className="quiet" disabled={signOut.isPending} onClick={() => signOut.mutate()}>
             Sign out
           </button>
         </div>
