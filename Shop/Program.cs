@@ -16,6 +16,7 @@ using Shop.Infrastructure.DataAccess;
 using Shop.Infrastructure.Health;
 using Shop.Infrastructure.Identity;
 using Shop.Infrastructure.Inbox;
+using Shop.Infrastructure.Monitoring;
 using Shop.Infrastructure.Options;
 using Shop.Infrastructure.Outbox;
 using Shop.Infrastructure.Repositories;
@@ -23,6 +24,8 @@ using Shop.Infrastructure.Repositories;
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
+
+builder.AddMonitoring();
 
 builder.Services.AddControllers();
 builder.Services.AddProblemDetails();
@@ -35,7 +38,8 @@ builder.Services.AddGraphQLServer()
     .AddQueryType<Query>()
     .ModifyPagingOptions(options => options.MaxPageSize = 50)
     .AddApplicationService<ILogger<GraphQLErrorFilter>>() // GraphQL has its own service container
-    .AddErrorFilter<GraphQLErrorFilter>();
+    .AddErrorFilter<GraphQLErrorFilter>()
+    .AddInstrumentation();
 
 builder.Services.AddDbContext<ShopDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")));

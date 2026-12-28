@@ -12,7 +12,7 @@ dotnet test                                                     # everything; ne
 dotnet test --filter "FullyQualifiedName!~Shop.Tests.Api"       # only tests that don't need Docker
 dotnet test --filter "FullyQualifiedName~OutboxTests.FailedSave_Should_StoreNothing"   # a single test
 
-docker compose up --build            # UI on :3000, API on :8080 (/swagger), RabbitMQ UI on :15672
+docker compose up --build            # UI on :3000, API on :8080 (/swagger), RabbitMQ UI on :15672, monitoring on :18888
 ./scripts/smoke-test.sh              # end-to-end check; the compose stack must already be running
 
 dotnet ef migrations add <Name> --project Shop                  # goes to Infrastructure/DataAccess/Migrations
@@ -102,6 +102,15 @@ Pitfalls:
 - `RequestLimits` has the limits: `[EnableRateLimiting(RequestLimits.SignIns)]` for endpoints that hash a password, and one for all requests of a customer or address. `UseRateLimiter` must stay after `UseAuthentication`, or customers would be limited by address.
 - The address comes from nginx in `X-Forwarded-For`. `ASPNETCORE_FORWARDEDHEADERS_ENABLED` makes the API believe it and is set only in `compose.yaml` and `infra`.
 - `ShopApiFactory` sets limits that the tests can't reach. `RequestLimitTests` starts its own app with low ones.
+
+### Monitoring
+
+`ShopMonitoring` sets up OpenTelemetry, only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, as both stacks do. The Aspire dashboard shows the result. The shop must never depend on it.
+
+- Report no personal data: no emails, passwords, visitors' addresses or values of queries. `MonitoringTests` looks for them, also in the logs.
+- A query that belongs to no request or event comes from a background job, and its trace is dropped. Otherwise the outbox, which asks every second, would bury the requests.
+- `RabbitMqDomainEventDispatcher` starts a span because Rebus reports sending only inside another one.
+- Our own spans and metrics use `ShopMonitoring.SourceName`.
 
 ### Errors
 

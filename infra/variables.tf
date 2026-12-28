@@ -22,6 +22,19 @@ variable "rabbitmq_ui_port" {
   default     = 15672
 }
 
+variable "dashboard_port" {
+  description = "Port of the monitoring dashboard on this machine."
+  type        = number
+  default     = 18888
+}
+
+variable "dashboard_token" {
+  description = "Token for opening the monitoring dashboard, sending to it and reading its API, for local development only."
+  type        = string
+  sensitive   = true
+  default     = "local-dashboard"
+}
+
 variable "sql_password" {
   description = "SQL Server password, for local development only. SQL Server reads it when the database volume is first created."
   type        = string

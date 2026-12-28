@@ -20,7 +20,7 @@ You only need [Docker](https://docs.docker.com/get-docker/):
 docker compose up --build
 ```
 
-This starts the UI, the API, SQL Server and RabbitMQ, and creates the database. When the API is up, open:
+This starts the UI, the API, SQL Server, RabbitMQ and a monitoring dashboard, and creates the database. When the API is up, open:
 
 | What | Where |
 | --- | --- |
@@ -28,10 +28,11 @@ This starts the UI, the API, SQL Server and RabbitMQ, and creates the database. 
 | Swagger UI | http://localhost:8080/swagger |
 | GraphQL editor | http://localhost:8080/graphql |
 | RabbitMQ management | http://localhost:15672 (`guest` / `guest`) |
+| Monitoring | http://localhost:18888/login?t=local-dashboard |
 
 The shop is empty at first. Sign in as the admin, with `admin@example.com` and `AdminPass@word`, and the UI offers to add sample products. The admin's "Manage" page adds, edits and restocks products and takes them off sale. To choose another password, set `ADMIN_PASSWORD` before the first start. The API uses it only when it creates the admin.
 
-If a port is taken, set `WEB_PORT`, `SHOP_PORT` or `RABBITMQ_UI_PORT`. How long a basket keeps its stock, and how often the app checks, are set under `BasketReservation` in [`appsettings.json`](Shop/appsettings.json). When old baskets are deleted is set there under `Cleanup`. The passwords are defaults for local development only. The containers restart by themselves, also after the computer restarts, until `docker compose down` stops everything. Adding `-v` also deletes the database.
+If a port is taken, set `WEB_PORT`, `SHOP_PORT`, `RABBITMQ_UI_PORT` or `DASHBOARD_PORT`. How long a basket keeps its stock, and how often the app checks, are set under `BasketReservation` in [`appsettings.json`](Shop/appsettings.json). When old baskets are deleted is set there under `Cleanup`. The passwords and the dashboard's token are defaults for local development only. The containers restart by themselves, also after the computer restarts, until `docker compose down` stops everything. Adding `-v` also deletes the database.
 
 To see a complete purchase, leave the stack running and use a second terminal:
 
@@ -39,7 +40,7 @@ To see a complete purchase, leave the stack running and use a second terminal:
 ./scripts/smoke-test.sh
 ```
 
-It creates a product as the admin, checks that nobody else can, registers two customers, buys twice, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It changes a price while the product is in a basket and checks that the basket keeps the old one, also after taking fewer. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back.
+It creates a product as the admin, checks that nobody else can, registers two customers, buys twice, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It changes a price while the product is in a basket and checks that the basket keeps the old one, also after taking fewer. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back. At the end, it checks that the monitoring dashboard shows a request.
 
 ### With Terraform
 
@@ -93,7 +94,7 @@ flowchart LR
 | `Shop/GraphQL` | GraphQL queries and the types they return |
 | `Shop/Application` | Services that coordinate each use case |
 | `Shop/Domain` | Entities, value objects, events and repository interfaces |
-| `Shop/Infrastructure` | EF Core, migrations, repositories, accounts, the outbox, the inbox, RabbitMQ, health checks and request limits |
+| `Shop/Infrastructure` | EF Core, migrations, repositories, accounts, the outbox, the inbox, RabbitMQ, health checks, request limits and monitoring |
 | `Shop.Tests` | Unit, integration and API tests |
 | `web` | The React UI |
 | `infra` | The same stack as Docker Compose, in Terraform |
@@ -116,6 +117,18 @@ The API starts without RabbitMQ and keeps trying to connect. Without the databas
 One address can sign in or register 20 times a minute, and one customer can make 600 requests a minute. Visitors share the 600 with everyone at their address. Above that, the API returns `429`, with the seconds to wait in the `Retry-After` header. The numbers are under `RequestLimits` in [`appsettings.json`](Shop/appsettings.json).
 
 nginx tells the API the address of a visitor. The API believes it because `ASPNETCORE_FORWARDEDHEADERS_ENABLED` is set in both stacks, so the API's own port must not be reachable from the internet. Otherwise, a visitor could make up addresses and avoid the limit.
+
+### Monitoring
+
+The [Aspire dashboard](https://aspire.dev/dashboard/overview/) on http://localhost:18888 shows what the API is doing. Its token is `local-dashboard`; set `DASHBOARD_TOKEN` to change it.
+
+- **Traces:** each request with its queries and how long they took. Requests to GraphQL have the name of their query, such as `POST /graphql Products`. Each event has a trace too, from sending to its consumers.
+- **Metrics:** how many requests and queries there are, how long they take, how many fail, and more. `shop.events.waiting` is the number of events that are not sent yet; it grows while RabbitMQ is down.
+- **Structured logs:** the same logs as in the container, linked to their request.
+
+It leaves out health checks and the queries of background jobs, which would bury everything else, and personal data: no emails, passwords, addresses or values of queries.
+
+The dashboard keeps everything in memory, up to a limit, and starts empty after a restart. The shop works without it. The API uses [OpenTelemetry](https://opentelemetry.io), so another tool can take its place: set its address in `OTEL_EXPORTER_OTLP_ENDPOINT`. Without that setting, for example with `dotnet run`, the API reports nothing.
 
 ## API
 
@@ -209,7 +222,7 @@ dotnet test
 
 - **Unit tests** cover the domain rules for prices, stock, baskets and discounts.
 - **Integration tests** run the services and repositories together on EF Core's in-memory database, including the discount on a second purchase.
-- **API tests** start the real app and call its endpoints, with SQL Server and RabbitMQ in temporary containers ([Testcontainers](https://dotnet.testcontainers.org/)). They cover purchases, GraphQL queries, error responses, simultaneous requests, request limits, events, the background jobs, and what works while the database or RabbitMQ is down.
+- **API tests** start the real app and call its endpoints, with SQL Server and RabbitMQ in temporary containers ([Testcontainers](https://dotnet.testcontainers.org/)). They cover purchases, GraphQL queries, error responses, simultaneous requests, request limits, events, monitoring, the background jobs, and what works while the database or RabbitMQ is down.
 - **UI tests** (`npm test` in `web`) go through the screens with a stand-in for the API.
 - **The smoke test** (`scripts/smoke-test.sh`) is run separately, against the Docker Compose stack.
 
