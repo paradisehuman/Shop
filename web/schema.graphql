@@ -44,7 +44,7 @@ type Query {
   "A product that is on sale. The admin can read the others too."
   product(id: UUID!): Product @cost(weight: "10")
   "For the admin: the total of all discounts so far."
-  discountTotal: Decimal
+  discountTotal: Decimal @cost(weight: "10")
   "The signed-in customer, or null."
   me: Account @cost(weight: "10")
   basket(id: UUID!): Basket

@@ -16,7 +16,7 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228083059_AddProductIsOnSale";
+    public override string LastMigrationId => "20261228134808_AddCleanup";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -149,7 +149,7 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uniqueidentifier");
 
-                b.Property<Guid?>("BasketId")
+                b.Property<Guid>("BasketId")
                     .HasColumnType("uniqueidentifier");
 
                 b.Property<bool>("IsReserved")
@@ -382,6 +382,8 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("EventId", "Consumer");
 
+                b.HasIndex("HandledOn");
+
                 b.ToTable("InboxMessages");
             });
 
@@ -453,7 +455,9 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
             {
                 b.HasOne("Shop.Domain.Entities.Basket", null)
                     .WithMany("Items")
-                    .HasForeignKey("BasketId");
+                    .HasForeignKey("BasketId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
 
                 b.HasOne("Shop.Domain.Entities.Product", "Product")
                     .WithMany()

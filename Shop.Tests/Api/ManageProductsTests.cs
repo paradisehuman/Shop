@@ -185,6 +185,22 @@ public class ManageProductsTests(ShopApiFactory factory) : ApiTestBase(factory)
     }
 
     [Fact]
+    public async Task DiscountTotal_Should_BeWhatCustomersSaved_ToTheCent()
+    {
+        const string path = "/api/Basket/get-all-discounted-prices";
+        var admin = await Factory.GetAdminAsync();
+        var product = await CreateProductAsync(price: 9.95m, stock: 5);
+        var customer = await CreateCustomerAsync();
+        await BuyAsync(customer, product, quantity: 1);
+        var before = await admin.GetFromJsonAsync<decimal>(path);
+
+        await BuyAsync(customer, product, quantity: 2);
+
+        // They paid 18.91 for 19.90. The discount of 0.995 was rounded with the total.
+        (await admin.GetFromJsonAsync<decimal>(path) - before).Should().Be(0.99m);
+    }
+
+    [Fact]
     public async Task UnknownProduct_Should_Return404()
     {
         var admin = await Factory.GetAdminAsync();

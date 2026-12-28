@@ -15,6 +15,7 @@ using Shop.Domain.Events.Stock;
 using Shop.GraphQL;
 using Shop.Infrastructure;
 using Shop.Infrastructure.Baskets;
+using Shop.Infrastructure.Cleanup;
 using Shop.Infrastructure.Contracts;
 using Shop.Infrastructure.DataAccess;
 using Shop.Infrastructure.Identity;
@@ -83,6 +84,14 @@ builder.Services.AddOptions<BasketReservationOptions>()
         "BasketReservation needs a Duration and a CheckInterval above zero.")
     .ValidateOnStart();
 builder.Services.AddHostedService<BasketReleaseBackgroundService>();
+
+builder.Services.AddOptions<CleanupOptions>()
+    .BindConfiguration("Cleanup")
+    .Validate(o => o.KeepBaskets > TimeSpan.Zero && o.KeepInbox > TimeSpan.Zero && o.Interval > TimeSpan.Zero,
+        "Cleanup needs KeepBaskets, KeepInbox and an Interval above zero.")
+    .ValidateOnStart();
+builder.Services.AddScoped<OldDataCleaner>()
+    .AddHostedService<CleanupBackgroundService>();
 
 builder.Services.AddScoped<IAccountService, AccountService>()
     .AddScoped<ICustomerRepository, CustomerRepository>()

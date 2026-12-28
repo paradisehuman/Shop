@@ -131,11 +131,4 @@ public class BasketService(
         var finalPrice = basket.TotalPrice.Value;
         return finalPrice;
     }
-
-    public decimal GetAllDiscountPrices()
-    {
-        var baskets = basketRepository.GetCompletedBaskets();
-        var allDiscountPrices = baskets.Sum(basket => basket.TotalDiscountPrice.Value);
-        return allDiscountPrices;
-    }
 }

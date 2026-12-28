@@ -29,13 +29,6 @@ public class BasketRepository : IBasketRepository
             .FirstOrDefault();
     }
 
-    public IEnumerable<Basket> GetCompletedBaskets()
-    {
-        return _dbContext.Baskets.Include(b => b.Discount).Include(b => b.Items).ThenInclude(i => i.Product)
-            .Where(b=>b.Status == BasketStatus.Completed)
-            .ToList();
-    }
-
     public Task<List<Guid>> GetInactiveIdsAsync(DateTimeOffset inactiveSince)
     {
         return _dbContext.Baskets

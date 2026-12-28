@@ -52,6 +52,16 @@ An extra save in the middle of a use case would break this.
 
 Change the stock of a basket item only through `BasketItem.Reserve` and `Release`, which keep `IsReserved` in step, and its quantity through `Basket.ChangeQuantity`. Returning the stock of a released item directly would count it twice.
 
+### Cleanup
+
+`CleanupBackgroundService` runs `OldDataCleaner` every hour. It deletes baskets, bought or not, 90 days after their last change, and inbox rows after 30 days. The times are under `Cleanup` in `appsettings.json`.
+
+- Bought baskets disappear, so read what was sold from the orders. The total of all discounts is the full price of the ordered items minus what was paid.
+- An open basket that still holds stock must never be deleted, or the stock is lost.
+- Reads go ahead of writes in this database, so the statement that deletes has to check the age again, and not only the search before it.
+- The first run is one interval after the start, so that the inbox can skip repeats that waited while the app was down.
+- An item always belongs to a basket: removing it from `Basket.Items` deletes its row.
+
 ### Prices
 
 A basket holds an item's price for as long as it holds its stock. Calculate with `BasketItem.UnitPrice`, never with `BasketItem.Price` or `Product.Price`: it is the held price while the item is reserved, and the product's price otherwise. Products are taken off sale and never deleted. Lists for customers must filter on `IsOnSale`.

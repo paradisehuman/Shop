@@ -63,6 +63,7 @@ public class ShopDbContext : IdentityUserContext<Account, Guid>, IDataProtection
 
         modelBuilder.Entity<InboxMessage>().HasKey(m => new { m.EventId, m.Consumer });
         modelBuilder.Entity<InboxMessage>().Property(m => m.Consumer).HasMaxLength(200);
+        modelBuilder.Entity<InboxMessage>().HasIndex(m => m.HandledOn); // for the cleanup
         
         modelBuilder.Ignore<DomainEvent>();
 
@@ -81,10 +82,12 @@ public class ShopDbContext : IdentityUserContext<Account, Guid>, IDataProtection
         modelBuilder.Entity<BasketItem>()
             .HasKey(b => b.Id);
 
+        // Required, so an item that is removed from its basket is deleted.
         modelBuilder.Entity<Basket>()
             .HasMany(b => b.Items)
             .WithOne()
-            .HasForeignKey("BasketId");
+            .HasForeignKey("BasketId")
+            .IsRequired();
         
         modelBuilder.Entity<BasketItem>()
             .OwnsOne(p => p.Price, p => { p.Property(x => x.Value).HasColumnName("Price").IsRequired(); });
