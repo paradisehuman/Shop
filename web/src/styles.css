@@ -1,15 +1,28 @@
 :root {
   color-scheme: light dark;
-  --page: light-dark(#f3f6f4, #111714);
-  --surface: light-dark(#ffffff, #1a221e);
-  --ink: light-dark(#16211b, #e8efea);
-  --muted: light-dark(#55635b, #9dada3);
-  --line: light-dark(#d5ded8, #2f3b35);
-  --accent: light-dark(#17603f, #7fd0a5);
-  --on-accent: light-dark(#ffffff, #0d1f16);
-  --tile: light-dark(#dfeae3, #25332c);
-  --deal: light-dark(#8a4b00, #f0b765);
-  --error: light-dark(#a3261c, #ff9d92);
+  --page: light-dark(#f5f6fb, #11132a);
+  --surface: light-dark(#ffffff, #1a1d3a);
+  --ink: light-dark(#191c3a, #eceefb);
+  --muted: light-dark(#585d7c, #a6abcf);
+  --line: light-dark(#dfe2ef, #2f3359);
+  --tint: light-dark(#e8eaf5, #2b2f56);
+
+  /* Only for things you can click. */
+  --accent: light-dark(#2c3fd1, #a3b0ff);
+  --on-accent: light-dark(#ffffff, #11132a);
+
+  --deal: light-dark(#b3301a, #ff9f85);
+  --error: light-dark(#b3182d, #ff9aa5);
+  --good-tint: light-dark(#dff3e7, #1c3f3c);
+  --error-tint: light-dark(#fde9eb, #47213a);
+
+  /* The same in light and dark mode, with navy on top. */
+  --navy: #191c3a;
+  --marigold: #ffd166;
+  --coral: #ffb8a3;
+  --sky: #a9d8f5;
+  --mint: #b5e2c4;
+  --lilac: #d3c6f7;
 
   font-family: ui-sans-serif, system-ui, sans-serif;
   line-height: 1.5;
@@ -40,13 +53,21 @@ ul {
 }
 
 h1 {
-  font-size: 2rem;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
+  font-size: 2.25rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
 }
 
 h2 {
-  font-size: 1.0625rem;
+  font-size: 1.125rem;
+  line-height: 1.3;
+}
+
+h2,
+p,
+dt {
+  overflow-wrap: anywhere;
 }
 
 a {
@@ -54,7 +75,7 @@ a {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -68,68 +89,93 @@ a {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 2rem;
-  padding: 1rem max(1.25rem, calc((100% - 64rem) / 2));
+  gap: 0.5rem 1.5rem;
+  padding: 0.75rem max(1.25rem, calc((100% - 68rem) / 2));
   border-bottom: 1px solid var(--line);
   background: var(--surface);
 }
 
 .brand {
-  font-size: 1.25rem;
-  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-size: 1.375rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
   color: inherit;
   text-decoration: none;
+}
+
+.brand img {
+  width: 2.5rem;
+  height: 2.5rem;
 }
 
 nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 1.5rem;
+  gap: 0.25rem;
   margin-left: auto;
 }
 
 nav a {
-  padding: 0.25rem 0;
+  padding: 0.375rem 0.875rem;
+  border-radius: 2rem;
+  font-weight: 600;
   color: var(--muted);
   text-decoration: none;
-  border-bottom: 2px solid transparent;
+}
+
+nav a:hover {
+  color: var(--ink);
+  background: var(--tint);
+}
+
+nav a[aria-current] {
+  color: var(--page);
+  background: var(--ink);
 }
 
 .account {
   display: flex;
   align-items: center;
-  gap: 1rem;
-}
-
-.account button {
-  padding: 0.25rem 0.75rem;
-}
-
-nav a:hover,
-nav a[aria-current] {
-  color: var(--ink);
-}
-
-nav a[aria-current] {
-  border-color: var(--accent);
+  gap: 0.5rem;
 }
 
 .count {
-  margin-left: 0.375rem;
+  margin-left: 0.5rem;
   padding: 0.0625rem 0.4375rem;
   border-radius: 1rem;
   font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--on-accent);
-  background: var(--accent);
+  font-weight: 700;
+  color: var(--navy);
+  background: var(--marigold);
+}
+
+/* The name of the customer moves up next to the logo, and the menu gets its own row. */
+@media (max-width: 42rem) {
+  nav {
+    order: 1;
+    gap: 0.25rem 0;
+    width: calc(100% + 1rem);
+    margin-inline: -0.5rem;
+  }
+
+  nav a {
+    padding-inline: 0.5rem;
+  }
+
+  .account {
+    margin-left: auto;
+  }
 }
 
 main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: start;
   gap: 1.5rem;
-  max-width: 66.5rem;
+  max-width: 70.5rem;
   margin: 0 auto;
   padding: 2rem 1.25rem 6rem;
 }
@@ -138,11 +184,12 @@ main {
 
 button,
 .button {
-  padding: 0.5rem 1rem;
+  padding: 0.5625rem 1.125rem;
   border: 1px solid var(--accent);
-  border-radius: 0.5rem;
+  border-radius: 0.625rem;
   font: inherit;
   font-weight: 600;
+  text-align: center;
   text-decoration: none;
   color: var(--on-accent);
   background: var(--accent);
@@ -164,16 +211,28 @@ button.secondary {
   background: transparent;
 }
 
+button.quiet {
+  padding: 0.3125rem 0.625rem;
+  border-color: transparent;
+  color: var(--accent);
+  background: transparent;
+}
+
+button.secondary:hover:not(:disabled),
+button.quiet:hover:not(:disabled) {
+  background: var(--tint);
+  filter: none;
+}
+
 .notice {
   padding: 0.75rem 1rem;
-  border: 1px solid var(--line);
-  border-left: 4px solid var(--accent);
-  border-radius: 0.5rem;
-  background: var(--surface);
+  border-radius: 0.75rem;
+  background: var(--good-tint);
 }
 
 .notice.error {
-  border-left-color: var(--error);
+  border: 1px solid var(--error);
+  background: var(--error-tint);
 }
 
 div.notice,
@@ -194,7 +253,7 @@ div.notice,
 }
 
 .toast .notice {
-  box-shadow: 0 6px 24px rgb(0 0 0 / 18%);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 22%);
 }
 
 .fades {
@@ -208,12 +267,112 @@ div.notice,
   }
 }
 
+/* Cards */
+
+.card,
+.lines,
+.products li {
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--surface);
+}
+
+.card {
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem;
+}
+
+.card dl {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.card dl div,
+.total {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.card dd,
+.lines strong,
+.price-line strong,
+.total strong,
+.facts {
+  font-variant-numeric: tabular-nums;
+}
+
+.card .discount {
+  font-weight: 600;
+  color: var(--deal);
+}
+
+.card .sum,
+.total {
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
 /* Products */
+
+/* A shop front, like the logo: an awning on top and the text below it. */
+.banner {
+  /* An odd number of whole stripes, so that both ends are red. */
+  --stripe: calc(100cqw / 27);
+  container-type: inline-size;
+  width: 100%;
+  padding-bottom: 2rem;
+  overflow: hidden;
+  border-radius: 1rem;
+  color: var(--navy);
+  background: var(--marigold);
+}
+
+.banner::before {
+  content: '';
+  display: block;
+  height: calc(var(--stripe) * 1.25);
+  margin-bottom: 1.5rem;
+  background: repeating-linear-gradient(90deg, #d9472b 0 var(--stripe), #ffffff 0 calc(2 * var(--stripe)));
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(var(--stripe) * 0.75) no-repeat,
+    radial-gradient(circle calc(var(--stripe) / 2) at 50% calc(var(--stripe) * 0.75), #000 97%, transparent) 0 0 /
+      var(--stripe) 100% repeat-x;
+}
+
+@media (max-width: 52rem) {
+  .banner {
+    --stripe: calc(100cqw / 17);
+  }
+}
+
+@media (max-width: 32rem) {
+  .banner {
+    --stripe: calc(100cqw / 9);
+  }
+}
+
+.banner p {
+  padding: 0 clamp(1.25rem, 4vw, 2.5rem);
+}
+
+.banner .welcome {
+  font-size: clamp(1.75rem, 5vw, 2.75rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.banner p + p {
+  margin-top: 0.375rem;
+  font-size: 1.125rem;
+}
 
 .products {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-  gap: 1.25rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
+  gap: 1.5rem;
   width: 100%;
 }
 
@@ -221,129 +380,319 @@ div.notice,
   display: grid;
   grid-template-rows: auto auto 1fr auto auto;
   gap: 0.5rem;
-  padding: 0.75rem 0.75rem 1rem;
-  border: 1px solid var(--line);
-  border-radius: 0.75rem;
-  background: var(--surface);
+  padding: 0 1.125rem 1.125rem;
+  overflow: hidden;
 }
 
 .picture {
+  position: relative;
   display: grid;
   place-items: center;
   overflow: hidden;
   aspect-ratio: 4 / 3;
-  border-radius: 0.5rem;
-  font-size: 2.5rem;
-  font-weight: 700;
-  color: var(--accent);
-  background: var(--tile);
+  border-radius: 0.625rem;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: var(--navy);
+  background: var(--marigold);
 }
 
+.picture[data-tile='1'] {
+  background: var(--coral);
+}
+
+.picture[data-tile='2'] {
+  background: var(--sky);
+}
+
+.picture[data-tile='3'] {
+  background: var(--mint);
+}
+
+.picture[data-tile='4'] {
+  background: var(--lilac);
+}
+
+/* Out of the flow, so that a tall picture can't stretch its background. */
 .picture img {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: contain;
 }
 
+.products .picture {
+  margin: 0 -1.125rem 0.5rem;
+  border-radius: 0;
+  font-size: 4rem;
+}
+
+.products h2 {
+  font-size: 1.25rem;
+  letter-spacing: -0.01em;
+}
+
 .price-line {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
+  gap: 0 1rem;
+  margin-block: 0.25rem;
+}
+
+.price-line strong {
+  font-size: 1.375rem;
+  font-weight: 800;
 }
 
 .last {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--deal);
 }
 
-/* Basket */
+/* Basket and checkout */
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 21rem;
+  align-items: start;
+  gap: 1.5rem;
+  width: 100%;
+}
+
+.split .card {
+  position: sticky;
+  top: 1.5rem;
+}
+
+@media (max-width: 52rem) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .split .card {
+    position: static;
+  }
+}
 
 .lines {
   width: 100%;
-  border-top: 1px solid var(--line);
+  padding: 0 1.25rem;
 }
 
 .lines li {
   display: grid;
-  grid-template-columns: 4.5rem 1fr auto auto;
+  grid-template-columns: 5.5rem minmax(0, 1fr) auto;
   align-items: center;
-  gap: 1rem;
-  padding: 0.75rem 0;
-  border-bottom: 1px solid var(--line);
+  gap: 0.25rem 1rem;
+  padding: 1rem 0;
+}
+
+.lines li + li {
+  border-top: 1px solid var(--line);
+}
+
+.split .picture {
+  grid-row: span 2;
+}
+
+/* Without a button below it, the text is in the middle of the picture. */
+.split li > :nth-child(2):nth-last-child(2),
+.split li > :nth-child(3):last-child {
+  grid-row: span 2;
+}
+
+.split li > .quiet {
+  grid-column: 2;
+  justify-self: start;
+  margin-left: -0.625rem;
+}
+
+/* On phones the price moves down next to the button, so that the title has room. */
+@media (max-width: 32rem) {
+  .split .lines {
+    padding: 0 1rem;
+  }
+
+  .split .lines li {
+    grid-template-columns: 4rem minmax(0, 1fr) auto;
+    column-gap: 0.75rem;
+  }
+
+  .split li:has(.quiet) > div {
+    grid-column: 2 / -1;
+  }
+
+  .split li:has(.quiet) > strong {
+    grid-area: 2 / 3;
+  }
+
+  .split li > .quiet {
+    grid-row: 2;
+  }
 }
 
 .lines .short {
+  font-weight: 600;
   color: var(--error);
 }
 
-.lines .picture {
-  font-size: 1.25rem;
+/* Orders */
+
+.orders {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr));
+  align-items: start;
+  gap: 1.5rem;
+  width: 100%;
 }
 
-.total {
-  display: flex;
-  gap: 2rem;
-  justify-self: end;
-  font-size: 1.25rem;
+.orders .sum {
+  padding-top: 0.75rem;
+  border-top: 2px dashed var(--line);
+  font-size: 1.125rem;
 }
 
-.total + .button {
-  justify-self: end;
+/* Sign in */
+
+.sign-in {
+  justify-self: center;
+  width: min(26rem, 100%);
+  margin-top: 1rem;
+  padding: 2rem;
+}
+
+.sign-in form {
+  display: grid;
+  gap: 1rem;
 }
 
 /* Manage */
 
-.lines.managed li {
-  grid-template-columns: 4.5rem minmax(10rem, 1fr) auto;
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
 }
 
-.facts,
+.lines.managed li {
+  grid-template-columns: 4rem minmax(0, 1fr) auto auto;
+  row-gap: 0.5rem;
+  padding: 0.75rem 0;
+}
+
+.managed h2 {
+  font-size: 1rem;
+}
+
+.label {
+  width: fit-content;
+  margin-top: 0.25rem;
+  padding: 0.0625rem 0.5rem;
+  border-radius: 1rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  background: var(--tint);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: minmax(4.5rem, auto) 6rem;
+  gap: 0.5rem 1rem;
+  text-align: right;
+}
+
 .actions,
 .actions form {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.facts {
-  column-gap: 1rem;
+  align-items: center;
+  gap: 0.25rem;
 }
 
 /* Keeps "Remove stock" apart from the buttons for the product itself. */
 .managed form {
-  margin-right: 1rem;
+  margin-right: 0.5rem;
+  padding-right: 0.5rem;
+  border-right: 1px solid var(--line);
 }
 
 .managed input {
-  width: 7rem;
+  width: 7.5rem;
+  padding: 0.3125rem 0.625rem;
+}
+
+.managed .quiet {
+  padding-inline: 0.5rem;
 }
 
 /* As wide as "Put back on sale", so that the rows line up. */
 .managed .actions > button:last-child {
-  min-width: 10rem;
+  min-width: 9rem;
+  text-align: left;
 }
 
-@media (max-width: 56rem) {
+@media (max-width: 68rem) {
   .lines.managed li {
-    grid-template-columns: 4.5rem 1fr;
+    grid-template-columns: 4rem minmax(0, 1fr) auto;
+  }
+
+  .managed .actions {
+    grid-column: 2 / -1;
+  }
+}
+
+@media (max-width: 42rem) {
+  .lines.managed li {
+    grid-template-columns: 4rem minmax(0, 1fr);
+  }
+
+  .managed .facts {
+    grid-column: 2;
+    grid-template-columns: auto auto;
+    justify-content: start;
+    text-align: left;
   }
 
   .managed .actions {
     grid-column: 1 / -1;
   }
+
+  .managed form {
+    margin-right: 0;
+    padding-right: 0;
+    border-right: 0;
+  }
+}
+
+@media (max-width: 32rem) {
+  .managed form,
+  .managed input {
+    width: 100%;
+  }
 }
 
 dialog {
   width: min(32rem, calc(100% - 2rem));
-  padding: 1.25rem;
+  padding: 1.5rem;
   border: 1px solid var(--line);
-  border-radius: 0.75rem;
+  border-radius: 1rem;
   color: inherit;
   background: var(--surface);
 }
 
 dialog::backdrop {
-  background: rgb(0 0 0 / 50%);
+  background: rgb(10 12 30 / 60%);
+}
+
+dialog h2 {
+  font-size: 1.375rem;
+  font-weight: 800;
 }
 
 dialog form {
@@ -351,19 +700,8 @@ dialog form {
   gap: 1rem;
 }
 
-@media (max-width: 32rem) {
-  .lines li {
-    grid-template-columns: 4rem 1fr auto;
-  }
-
-  .managed input {
-    width: 100%;
-  }
-
-  .lines button {
-    grid-column: 2 / -1;
-    justify-self: start;
-  }
+dialog .actions {
+  gap: 0.5rem;
 }
 
 /* Forms */
@@ -377,58 +715,16 @@ label {
 input,
 textarea {
   width: 100%;
-  padding: 0.5rem 0.75rem;
+  padding: 0.5625rem 0.75rem;
   border: 1px solid var(--muted);
-  border-radius: 0.5rem;
+  border-radius: 0.625rem;
   font: inherit;
+  font-weight: 400;
   color: inherit;
   background: var(--page);
 }
 
-/* Checkout and orders */
-
-.orders {
-  display: grid;
-  gap: 1.25rem;
-  width: 100%;
-}
-
-.receipt {
-  display: grid;
-  gap: 1rem;
-  width: 100%;
-  max-width: 32rem;
-  padding: 1.25rem;
-  border: 1px solid var(--line);
-  border-radius: 0.75rem;
-  background: var(--surface);
-}
-
-.receipt dl {
-  display: grid;
-  gap: 0.5rem;
-}
-
-.receipt dl div {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.receipt dd,
-.price-line strong,
-.lines strong,
-.total strong {
-  font-variant-numeric: tabular-nums;
-}
-
-.receipt .discount {
-  color: var(--deal);
-}
-
-.receipt .sum {
-  padding-top: 0.625rem;
-  border-top: 1px solid var(--line);
-  font-size: 1.125rem;
-  font-weight: 700;
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }

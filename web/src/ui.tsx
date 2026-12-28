@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { tileOf } from './tile'
 
 export function Loading() {
   return (
@@ -34,7 +35,7 @@ export function ProductPicture({ title, picture }: { title: string; picture: str
   // The address that failed, because the admin can change it. A product without an address counts as failed.
   const [failed, setFailed] = useState('')
   return (
-    <span className="picture" aria-hidden="true">
+    <span className="picture" data-tile={tileOf(title)} aria-hidden="true">
       {picture === failed ? title.slice(0, 1) : <img src={picture} alt="" onError={() => setFailed(picture)} />}
     </span>
   )

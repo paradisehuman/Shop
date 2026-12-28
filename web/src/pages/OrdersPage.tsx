@@ -34,7 +34,7 @@ export function OrdersPage() {
           {orders.map((order) => {
             const fullPrice = order.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
             return (
-              <li key={order.id} className="receipt">
+              <li key={order.id} className="card">
                 <div>
                   <h2>
                     Order <code>{order.id.slice(0, 8)}</code>

@@ -29,45 +29,49 @@ export function BasketPage() {
               {short && ' To check out, remove the items that are not available. If there are some left, you can add fewer.'}
             </p>
           )}
-          <ul className="lines">
-            {basket.items.map(({ product, quantity, unitPrice, isReserved }) => (
-              <li key={product.id}>
-                <ProductPicture title={product.title} picture={product.picture} />
-                <div>
-                  <h2>{product.title}</h2>
-                  <p className="muted">
-                    {quantity} × {money(unitPrice)}
-                  </p>
-                  {isShort({ product, quantity, isReserved }) && (
-                    <p className="short">{missingText(product)}</p>
-                  )}
-                </div>
-                <strong>{money(quantity * unitPrice)}</strong>
-                <button
-                  type="button"
-                  className="secondary"
-                  aria-label={`Remove ${product.title}`}
-                  disabled={remove.isPending}
-                  onClick={() => remove.mutate({ basketId: basket.id, productId: product.id })}
-                >
-                  Remove
+          <div className="split">
+            <ul className="lines">
+              {basket.items.map(({ product, quantity, unitPrice, isReserved }) => (
+                <li key={product.id}>
+                  <ProductPicture title={product.title} picture={product.picture} />
+                  <div>
+                    <h2>{product.title}</h2>
+                    <p className="muted">
+                      {quantity} × {money(unitPrice)}
+                    </p>
+                    {isShort({ product, quantity, isReserved }) && (
+                      <p className="short">{missingText(product)}</p>
+                    )}
+                  </div>
+                  <strong>{money(quantity * unitPrice)}</strong>
+                  <button
+                    type="button"
+                    className="quiet"
+                    aria-label={`Remove ${product.title}`}
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate({ basketId: basket.id, productId: product.id })}
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <div className="card">
+              <p className="total">
+                <span>Total</span>
+                <strong>{money(basket.totalPrice)}</strong>
+              </p>
+              {short ? (
+                <button type="button" className="button" disabled>
+                  Go to checkout
                 </button>
-              </li>
-            ))}
-          </ul>
-          <p className="total">
-            <span>Total</span>
-            <strong>{money(basket.totalPrice)}</strong>
-          </p>
-          {short ? (
-            <button type="button" className="button" disabled>
-              Go to checkout
-            </button>
-          ) : (
-            <Link to="/checkout" className="button">
-              Go to checkout
-            </Link>
-          )}
+              ) : (
+                <Link to="/checkout" className="button">
+                  Go to checkout
+                </Link>
+              )}
+            </div>
+          </div>
         </>
       )}
     </>

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { App } from './App'
@@ -695,4 +695,31 @@ test('an admin takes a product off sale and puts it back', async () => {
   await waitFor(() => expect(screen.queryByText('Off sale')).not.toBeInTheDocument())
   await user.click(screen.getByRole('link', { name: 'Products' }))
   expect(await screen.findByRole('heading', { name: 'Lamp' })).toBeVisible()
+})
+
+test('a product has the same background in the shop and in the basket', async () => {
+  const tile = async () =>
+    (await screen.findByRole('heading', { name: 'Lamp' })).closest('li')!.querySelector('.picture')!.getAttribute('data-tile')
+  const user = open('/')
+  const inShop = await tile()
+  expect(inShop).toMatch(/^[0-4]$/)
+
+  await user.click(await addButton())
+  await screen.findByText('Lamp is in your basket.')
+  await user.click(screen.getByRole('link', { name: /^Basket/ }))
+  await screen.findByRole('link', { name: 'Go to checkout' })
+  expect(await tile()).toBe(inShop)
+})
+
+test('the welcome banner shows above products, but not in an empty shop', async () => {
+  api.signedIn = null
+  open('/')
+  await addButton()
+  expect(screen.getByText('Welcome to the shop')).toBeVisible()
+
+  cleanup()
+  api.products = []
+  open('/')
+  expect(await screen.findByText(/No products are on sale right now/)).toBeVisible()
+  expect(screen.queryByText('Welcome to the shop')).not.toBeInTheDocument()
 })
