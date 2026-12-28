@@ -38,7 +38,7 @@ public class Query
             .FirstOrDefaultAsync(cancellationToken) ?? throw new NotFoundException("Product not found.");
     }
 
-    [GraphQLDescription("For the admin: the total of all discounts so far.")]
+    [GraphQLDescription("For the admin: the total of all discounts so far, without cancelled orders.")]
     public async Task<decimal?> GetDiscountTotalAsync(ClaimsPrincipal user, IOrderService orderService)
     {
         user.RequireAdmin();
@@ -46,11 +46,11 @@ public class Query
     }
 
     [UsePaging]
-    [GraphQLDescription("For the admin: the orders that are not shipped yet, the oldest first.")]
+    [GraphQLDescription("For the admin: the orders that still have to be sent, the oldest first.")]
     public IQueryable<OrderView> GetOrdersToShip(ClaimsPrincipal user, ShopDbContext dbContext)
     {
         user.RequireAdmin();
-        return dbContext.Orders.Where(o => o.ShippedAt == null).OrderBy(o => o.CreatedAt).ThenBy(o => o.Id)
+        return dbContext.Orders.Where(o => o.ShippedAt == null && o.CancelledAt == null).OrderBy(o => o.CreatedAt).ThenBy(o => o.Id)
             .Select(OrderView.Projection);
     }
 

@@ -118,6 +118,32 @@ public class OrderEmailTests
              """.ReplaceLineEndings("\n"));
     }
 
+    [Theory]
+    [InlineData(false, "\n\nThe 5% off your next purchase came with this order, so it is cancelled too.")]
+    [InlineData(true, "")]
+    public async Task ACancelledOrder_Should_GetAnEmail_ThatSaysWhatHappensToTheDiscount(bool usedDiscount, string note)
+    {
+        var order = await BuyAsync(isConfirmed: true, paid: 50m, usedDiscount, ("Lamp", 25m, 2));
+
+        await Emails().SendCancelledAsync(order.Id);
+
+        var email = await _db.Emails.SingleAsync();
+        var number = order.Id.ToString()[..8];
+        email.To.Should().Be("sara@example.com");
+        email.Subject.Should().Be($"Your order {number} is cancelled");
+        email.Body.ReplaceLineEndings("\n").Should().Be(
+            $"""
+             Hello,
+
+             your order {number} is cancelled. We will not send:
+
+             2 × Lamp{note}
+
+             All your orders are here:
+             http://localhost:3000/orders
+             """.ReplaceLineEndings("\n"));
+    }
+
     [Fact]
     public async Task AnUnconfirmedAddress_Should_GetNothing()
     {
@@ -125,6 +151,7 @@ public class OrderEmailTests
         var order = await BuyAsync(isConfirmed: false, paid: 25m, ("Lamp", 25m, 1));
         await SendAsync(order);
         await Emails().SendShippedAsync(order.Id);
+        await Emails().SendCancelledAsync(order.Id);
 
         (await _db.Emails.AnyAsync()).Should().BeFalse();
     }
@@ -133,7 +160,11 @@ public class OrderEmailTests
 
     private OrderEmails Emails() => new(_db, Options.Create(new EmailOptions { ShopUrl = "http://localhost:3000/" }));
 
-    private async Task<Order> BuyAsync(bool isConfirmed, decimal paid, params (string Title, decimal Price, int Quantity)[] items)
+    private Task<Order> BuyAsync(bool isConfirmed, decimal paid, params (string Title, decimal Price, int Quantity)[] items) =>
+        BuyAsync(isConfirmed, paid, usedDiscount: false, items);
+
+    private async Task<Order> BuyAsync(bool isConfirmed, decimal paid, bool usedDiscount,
+        params (string Title, decimal Price, int Quantity)[] items)
     {
         var customer = new Customer("Sara");
         _db.Users.Add(new Account { Email = "sara@example.com", EmailConfirmed = isConfirmed, Customer = customer });
@@ -145,7 +176,7 @@ public class OrderEmailTests
             basket.AddItem(new Product(Guid.NewGuid(), "picture", title, "Description", new Price(price), new Stock(10)), quantity).Reserve();
         }
 
-        var order = new Order(customer.Id, basket.Items, new Price(paid), TestAddress.Home);
+        var order = new Order(customer.Id, basket.Items, new Price(paid), TestAddress.Home, usedDiscount);
         _db.Orders.Add(order);
         await _db.SaveChangesAsync();
         _db.ChangeTracker.Clear();

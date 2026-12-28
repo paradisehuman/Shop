@@ -7,4 +7,7 @@ public interface IOrderEmails
 
     /// <summary>The same when the order is shipped.</summary>
     Task SendShippedAsync(Guid orderId);
+
+    /// <summary>The same when the order is cancelled, by the customer or by the admin.</summary>
+    Task SendCancelledAsync(Guid orderId);
 }

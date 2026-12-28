@@ -30,4 +30,12 @@ public class OrderController(IOrderService orderService) : ControllerBase
         await orderService.ShipAsync(id);
         return Ok();
     }
+
+    /// <summary>For the customer who bought it, and for the admin.</summary>
+    [HttpPost("{id:guid}/cancel")]
+    public async Task<IActionResult> Cancel(Guid id)
+    {
+        await orderService.CancelAsync(id, User.IsAdmin() ? null : User.GetCustomerId());
+        return Ok();
+    }
 }

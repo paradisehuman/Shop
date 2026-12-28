@@ -32,7 +32,7 @@ public class BasketReservationTests
         _basketRepository = new BasketRepository(_db);
         _products = new ProductService(new ProductRepository(_db));
         _baskets = new BasketService(_basketRepository, _products, discounts, new DiscountService(discounts), customers);
-        _checkout = new CheckoutService(_baskets, new OrderService(new OrderRepository(_db), customers));
+        _checkout = new CheckoutService(_baskets, new OrderService(new OrderRepository(_db), customers, new ProductRepository(_db), new DiscountRepository(_db)));
 
         var customer = new Customer("Test");
         _db.Add(customer);

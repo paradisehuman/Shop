@@ -1,6 +1,7 @@
 @host = http://localhost:8080
 @productId = paste-the-returned-id
 @basketId = paste-the-returned-id
+@orderId = paste-an-id-from-the-list-of-orders
 
 ### Sign in as the admin of the local stack. The password is in compose.yaml.
 POST {{host}}/api/Account/login
@@ -70,6 +71,9 @@ Content-Type: application/json
 
 ### List the customer's orders
 GET {{host}}/api/Order
+
+### Cancel an order that is not shipped yet
+POST {{host}}/api/Order/{{orderId}}/cancel
 
 ### Sign out
 POST {{host}}/api/Account/logout

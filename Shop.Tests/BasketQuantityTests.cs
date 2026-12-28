@@ -26,7 +26,7 @@ public class BasketQuantityTests
         var discounts = new DiscountRepository(_db);
         _baskets = new BasketService(new BasketRepository(_db), new ProductService(new ProductRepository(_db)), discounts,
             new DiscountService(discounts), customers);
-        _checkout = new CheckoutService(_baskets, new OrderService(new OrderRepository(_db), customers));
+        _checkout = new CheckoutService(_baskets, new OrderService(new OrderRepository(_db), customers, new ProductRepository(_db), new DiscountRepository(_db)));
 
         var customer = new Customer("Test");
         _db.Add(customer);

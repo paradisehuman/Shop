@@ -1,0 +1,212 @@
+using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
+using Shop.Application.Services;
+using Shop.Domain.Entities;
+using Shop.Domain.Enums;
+using Shop.Domain.Events.Order;
+using Shop.Domain.Exceptions;
+using Shop.Domain.ValueObjects;
+using Shop.Infrastructure.DataAccess;
+using Shop.Infrastructure.Repositories;
+
+namespace Shop.Tests;
+
+/// <summary>What cancelling gives back. Runs the real services and repositories on EF Core's in-memory provider.</summary>
+public class CancellingTests
+{
+    private readonly ShopDbContext _db;
+    private readonly BasketService _baskets;
+    private readonly CheckoutService _checkout;
+    private readonly OrderService _orders;
+
+    public CancellingTests()
+    {
+        _db = new ShopDbContext(new DbContextOptionsBuilder<ShopDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options);
+
+        var (discounts, products, customers) = (new DiscountRepository(_db), new ProductRepository(_db), new CustomerRepository(_db));
+        _baskets = new BasketService(new BasketRepository(_db), new ProductService(products), discounts, new DiscountService(discounts), customers);
+        _orders = new OrderService(new OrderRepository(_db), customers, products, discounts);
+        _checkout = new CheckoutService(_baskets, _orders);
+    }
+
+    [Fact]
+    public void AnOrder_Should_BeCancelledOnce_AndNotShippedAfterwards()
+    {
+        var order = NewOrder();
+
+        order.Cancel();
+
+        order.CancelledAt.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5));
+        order.DomainEvents.Should().ContainSingle().Which.Should().BeOfType<OrderCancelledEvent>()
+            .Which.OrderId.Should().Be(order.Id);
+        order.Invoking(o => o.Cancel()).Should().Throw<BusinessRuleException>().WithMessage("This order is already cancelled.");
+        order.Invoking(o => o.Ship()).Should().Throw<BusinessRuleException>().WithMessage("This order is cancelled.");
+        order.ShippedAt.Should().BeNull();
+        order.DomainEvents.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void AShippedOrder_Should_NotBeCancelled()
+    {
+        var order = NewOrder();
+        order.Ship();
+
+        order.Invoking(o => o.Cancel()).Should().Throw<BusinessRuleException>()
+            .WithMessage("This order is already shipped and can't be cancelled.");
+
+        order.CancelledAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Cancelling_Should_ReturnAllStock_InOneSave_AlsoForProductsOffSale()
+    {
+        var customer = await AddCustomerAsync();
+        var (lamp, mug) = (await AddProductAsync(100m), await AddProductAsync(10m));
+        var order = await BuyAsync(customer, (lamp, 3), (mug, 2));
+        lamp.PutOnSale(false);
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+        var saves = 0;
+        _db.SavedChanges += (_, _) => saves++;
+
+        await _orders.CancelAsync(order.Id, customer);
+
+        saves.Should().Be(1);
+        _db.ChangeTracker.Clear();
+        (await _db.Products.Select(p => p.Stock.Quantity).ToListAsync()).Should().Equal(10, 10);
+        (await _db.Products.SingleAsync(p => p.Id == lamp.Id)).IsOnSale.Should().BeFalse();
+        (await _orders.GetOrderAsync(order.Id, customer)).CancelledAt.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task ARefusedCancellation_Should_ChangeNothing()
+    {
+        var customer = await AddCustomerAsync();
+        var lamp = await AddProductAsync(100m);
+        var order = await BuyAsync(customer, (lamp, 3));
+        await _orders.ShipAsync(order.Id);
+        _db.ChangeTracker.Clear();
+
+        await _orders.Awaiting(o => o.CancelAsync(order.Id, customer)).Should().ThrowAsync<BusinessRuleException>();
+
+        await _db.SaveChangesAsync(); // whatever is still tracked
+        _db.ChangeTracker.Clear();
+        (await _db.Products.SingleAsync()).Stock.Quantity.Should().Be(7);
+        (await WaitingDiscountsAsync(customer)).Should().Be(1);
+    }
+
+    /// <summary>
+    /// Every purchase gives a discount for the next one. The steps are "buy", or the number of the order to cancel.
+    /// Whatever the order of the steps, a discount waits exactly if one purchase without a discount is left.
+    /// </summary>
+    [Theory]
+    [InlineData("buy 1", 0)]
+    [InlineData("buy 1 buy", 1)] // the second one costs the full price
+    [InlineData("buy buy", 1)]
+    [InlineData("buy buy 2", 1)]
+    [InlineData("buy buy 1", 0)] // the second one keeps its discount, so none is left
+    [InlineData("buy buy 1 2", 0)]
+    [InlineData("buy buy 2 1", 0)]
+    [InlineData("buy buy 1 buy", 1)]
+    [InlineData("buy buy 1 buy 2", 1)]
+    [InlineData("buy buy 1 buy 3", 0)]
+    [InlineData("buy buy buy 2 1 3", 0)]
+    public async Task Cancelling_Should_LeaveTheDiscountsThatWereEarned(string steps, int waiting)
+    {
+        var customer = await AddCustomerAsync();
+        var lamp = await AddProductAsync(100m);
+        var bought = new List<Order>();
+
+        foreach (var step in steps.Split(' '))
+        {
+            if (step == "buy")
+            {
+                var hasDiscount = await WaitingDiscountsAsync(customer) == 1;
+                bought.Add(await BuyAsync(customer, (lamp, 1)));
+                bought[^1].TotalPrice.Value.Should().Be(hasDiscount ? 95m : 100m);
+            }
+            else await _orders.CancelAsync(bought[int.Parse(step) - 1].Id, customer);
+        }
+
+        (await WaitingDiscountsAsync(customer)).Should().Be(waiting);
+        var left = await _db.Orders.Where(o => o.CancelledAt == null).ToListAsync();
+        left.Count(o => o.TotalPrice.Value == 100m).Should().Be(waiting);
+        (await _orders.GetDiscountTotalAsync()).Should().Be(5m * left.Count(o => o.TotalPrice.Value == 95m));
+    }
+
+    [Fact]
+    public async Task ADiscountThatRoundsToNothing_Should_StillCountAsUsed()
+    {
+        var customer = await AddCustomerAsync();
+        var sticker = await AddProductAsync(0.05m);
+        await BuyAsync(customer, (sticker, 1));
+        var second = await BuyAsync(customer, (sticker, 1));
+
+        await _orders.CancelAsync(second.Id, customer);
+
+        (await WaitingDiscountsAsync(customer)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AnotherCustomersDiscount_Should_Stay()
+    {
+        var (sara, omar) = (await AddCustomerAsync(), await AddCustomerAsync());
+        var lamp = await AddProductAsync(100m);
+        await BuyAsync(omar, (lamp, 1));
+        var order = await BuyAsync(sara, (lamp, 1));
+
+        await _orders.CancelAsync(order.Id, customerId: null); // the admin
+
+        (await WaitingDiscountsAsync(sara)).Should().Be(0);
+        (await WaitingDiscountsAsync(omar)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task SomeoneElsesOrder_Should_LookUnknown()
+    {
+        var (sara, omar) = (await AddCustomerAsync(), await AddCustomerAsync());
+        var order = await BuyAsync(sara, (await AddProductAsync(100m), 1));
+
+        foreach (var id in new[] { order.Id, Guid.NewGuid() })
+        {
+            await _orders.Awaiting(o => o.CancelAsync(id, omar)).Should().ThrowAsync<NotFoundException>().WithMessage("Order not found.");
+        }
+
+        (await _orders.GetOrderAsync(order.Id, sara)).CancelledAt.Should().BeNull();
+    }
+
+    private static Order NewOrder()
+    {
+        var order = new Order(Guid.NewGuid(), [], new Price(0), TestAddress.Home);
+        order.ClearDomainEvents();
+        return order;
+    }
+
+    private Task<int> WaitingDiscountsAsync(Guid customer) =>
+        _db.Discounts.CountAsync(d => d.CustomerId == customer && d.Status == DiscountStatus.Active);
+
+    private async Task<Guid> AddCustomerAsync()
+    {
+        var customer = _db.Customers.Add(new Customer("Test")).Entity;
+        await _db.SaveChangesAsync();
+        return customer.Id;
+    }
+
+    private async Task<Product> AddProductAsync(decimal price)
+    {
+        var product = _db.Products.Add(new Product("picture", "Product", "Description", new Price(price), new Stock(10))).Entity;
+        await _db.SaveChangesAsync();
+        return product;
+    }
+
+    private async Task<Order> BuyAsync(Guid customer, params (Product Product, int Quantity)[] items)
+    {
+        var before = await _db.Orders.Select(o => o.Id).ToListAsync();
+        var basket = await _baskets.CreateBasketAsync(customer);
+        foreach (var (product, quantity) in items) await _baskets.AddItemToBasketAsync(basket, customer, product.Id, quantity);
+        await _checkout.CheckoutAsync(basket, customer, TestAddress.Home);
+        return await _db.Orders.AsNoTracking().SingleAsync(o => !before.Contains(o.Id));
+    }
+}

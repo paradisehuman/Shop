@@ -29,7 +29,7 @@ public class CheckoutDiscountTests
         var customerRepository = new CustomerRepository(_db);
         _baskets = new BasketService(new BasketRepository(_db), _products, discountRepository,
             new DiscountService(discountRepository), customerRepository);
-        _orders = new OrderService(new OrderRepository(_db), customerRepository);
+        _orders = new OrderService(new OrderRepository(_db), customerRepository, new ProductRepository(_db), new DiscountRepository(_db));
         _checkout = new CheckoutService(_baskets, _orders);
     }
 

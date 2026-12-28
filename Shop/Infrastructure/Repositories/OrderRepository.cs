@@ -19,7 +19,7 @@ public class OrderRepository(ShopDbContext dbContext) : IOrderRepository
 
     public Task<Order?> FindAsync(Guid id)
     {
-        return dbContext.Orders.FirstOrDefaultAsync(o => o.Id == id);
+        return dbContext.Orders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id);
     }
 
     public Task SaveAsync(Order order)
@@ -40,6 +40,7 @@ public class OrderRepository(ShopDbContext dbContext) : IOrderRepository
     public Task<decimal> GetDiscountTotalAsync()
     {
         return dbContext.Orders
+            .Where(o => o.CancelledAt == null)
             .Select(o => o.Items.Sum(i => i.UnitPrice.Value * i.Quantity) - o.TotalPrice.Value)
             .SumAsync();
     }

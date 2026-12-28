@@ -7,10 +7,10 @@ Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design, 
 
 - **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock. Two customers can't both get the last item.
 - **Customers** register with an email and password. They reach only their own baskets, orders and discounts. A link by email lets them choose a new password, and another one confirms their email. They can shop before that. After it, they also get an email with the items, the prices and the total of every order.
-- **The admin** adds, edits and restocks products, takes them off sale, and sees the total of all discounts. The admin also sees which orders to send, with their addresses, and marks them as shipped.
+- **The admin** adds, edits and restocks products, takes them off sale, and sees the total of all discounts. The admin also sees which orders to send, with their addresses, and marks them as shipped or cancels them.
 - **Baskets** belong to a customer and are locked once purchased. After 30 minutes without changes, a basket's stock goes back on sale. Its items stay, and checkout reserves them again if there is enough stock. A basket holds the price of an item for as long as it holds the stock, so a price change never surprises a customer who is shopping. Taking fewer keeps that price, and adding more moves the whole item to today's price. A basket is deleted 90 days after its last change; orders stay.
 - **Checkout** asks for the address, completes the basket, saves an order and gives the customer 5% off their next purchase. Each discount works once.
-- **Orders** are being prepared until the admin marks them as shipped, which can't be undone. The customer sees this with their orders, and gets an email if theirs is confirmed.
+- **Orders** are being prepared until the admin marks them as shipped, which can't be undone. Until then, the customer or the admin can cancel them. This puts the items back into stock, and takes back the 5% off the next purchase if the order gave it. The customer sees all this with their orders, and gets an email if their address is confirmed.
 - **Domain events**, such as `BasketCompletedEvent`, are saved with the change that caused them, then sent to RabbitMQ and handled by Rebus consumers. If RabbitMQ is down, they wait and are sent later. If one arrives twice, it is handled once.
 
 ## Run it
@@ -42,7 +42,7 @@ To see a complete purchase, leave the stack running and use a second terminal:
 ./scripts/smoke-test.sh
 ```
 
-It creates a product as the admin, checks that nobody else can, registers two customers, buys twice, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It confirms an email and chooses a new password with the links from the emails. It changes a price while the product is in a basket and checks that the basket keeps the old one, also after taking fewer. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back, and that the customer gets one email about the order. It ships that order as the admin and checks that another email arrives. At the end, it checks that the monitoring dashboard shows a request.
+It creates a product as the admin, checks that nobody else can, registers two customers, buys twice, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It confirms an email and chooses a new password with the links from the emails. It changes a price while the product is in a basket and checks that the basket keeps the old one, also after taking fewer. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back, and that the customer gets one email about the order. It ships that order as the admin and checks that another email arrives, then cancels one more order and checks the stock, the discount and the email. At the end, it checks that the monitoring dashboard shows a request.
 
 ### With Terraform
 
@@ -125,7 +125,7 @@ nginx tells the API the address of a visitor. The API believes it because `ASPNE
 
 The shop saves each email in its database, and a background job sends it. If the email server is down, the emails wait and are sent later. After a day the job gives up, because the links in them work for one day. A customer gets at most one email with a link of each kind every five minutes.
 
-Every order gets its own email, and another one when it is shipped, but only if the customer has confirmed their address. Otherwise, a typo would show the purchase to a stranger. Orders from before that get no email later.
+Every order gets its own email, and another one when it is shipped or cancelled, but only if the customer has confirmed their address. Otherwise, a typo would show the purchase to a stranger. Orders from before that get no email later.
 
 In both stacks, [Mailpit](https://mailpit.axllent.org) catches all emails and shows them on http://localhost:8025, so nothing reaches real people. It keeps them in memory only. To send real emails, change the settings under `Email`:
 
@@ -175,6 +175,7 @@ The dashboard keeps everything in memory, up to a limit, and starts empty after 
 | `GET` | `/api/Order` | none |
 | `GET` | `/api/Order/{id}` | none |
 | `POST` | `/api/Order/{id}/ship` (admin only) | none |
+| `POST` | `/api/Order/{id}/cancel` | none |
 
 Registering and signing in set a cookie, which browsers send by themselves. With `curl`, use `-c cookies.txt` to keep it and `-b cookies.txt` to send it. Everything except registering, signing in and out, the emailed links and reading products needs it and returns `401` without it. The admin endpoints return `403` to customers. Asking for a new password always succeeds, so it doesn't tell whether an email has an account. A new password signs out the other devices within a minute. Registering always creates a customer. The API creates the admin at startup from the settings `Admin:Email` and `Admin:Password`, and has no admin without them.
 
@@ -191,8 +192,8 @@ Unknown IDs return `404`, and so do the IDs of someone else's basket or order. I
 | `products(first, after)` | Products on sale by title, up to 50 per page |
 | `product(id)` | One product with its price and stock |
 | `allProducts(first, after)` | For the admin: every product, on sale or not |
-| `discountTotal` | For the admin: the total of all discounts |
-| `ordersToShip(first, after)` | For the admin: the orders that are not shipped yet, oldest first |
+| `discountTotal` | For the admin: the total of all discounts, without cancelled orders |
+| `ordersToShip(first, after)` | For the admin: the orders that still have to be sent, oldest first |
 | `me` | The signed-in customer's first name and email, whether the email is confirmed and whether they are an admin, or null |
 | `openBasket` | The basket the customer is filling, or null |
 | `basket(id)` | A basket with its items, discount and total |
@@ -259,7 +260,7 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 - Pictures can't be uploaded. A product has the address of its picture.
 - Customers can't change their email address.
 - There is no payment. The checkout says so.
-- Orders can't be cancelled, and the shop doesn't know when one is delivered. Orders from before the shop asked for an address count as shipped.
+- Orders can only be cancelled as a whole, and not returned after shipping. The shop doesn't know when one is delivered. Orders from before the shop asked for an address count as shipped.
 - Most event consumers only log what they receive.
 
 ## Tech stack

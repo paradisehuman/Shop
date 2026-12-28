@@ -124,8 +124,8 @@ public class ShopDbContext : IdentityUserContext<Account, Guid>, IDataProtection
             a.Property(x => x.Country).HasMaxLength(Address.MaxLength).IsRequired();
         });
 
-        // For the admin's list. It holds only the few orders that are not shipped yet.
-        modelBuilder.Entity<Order>().HasIndex(o => o.CreatedAt).HasFilter("[ShippedAt] IS NULL");
+        // For the admin's list. It holds only the few orders that still have to be sent.
+        modelBuilder.Entity<Order>().HasIndex(o => o.CreatedAt).HasFilter("[ShippedAt] IS NULL AND [CancelledAt] IS NULL");
 
         modelBuilder.Entity<Order>()
             .HasMany(o => o.Items)

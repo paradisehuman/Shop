@@ -1,11 +1,12 @@
 import { dateTime } from '../dates'
-import { useOrdersToShip, useShip } from '../shop'
-import { ChangeError, LoadError, Loading } from '../ui'
+import { CancelOrder, numberOf, OrderChangeResult } from '../orders'
+import { useChangeOrder, useOrdersToShip } from '../shop'
+import { LoadError, Loading } from '../ui'
 
 /** For the admin: what to send, and where. */
 export function OrdersToShipPage() {
   const { data, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } = useOrdersToShip()
-  const ship = useShip()
+  const change = useChangeOrder()
   const orders = data?.pages.flatMap((page) => page.orders)
 
   return (
@@ -18,7 +19,7 @@ export function OrdersToShipPage() {
       {!!orders?.length && (
         <ul className="orders">
           {orders.map(({ id, createdAt, address, items }) => {
-            const number = id.slice(0, 8)
+            const number = numberOf(id)
             return (
               <li key={id} className="card">
                 <div>
@@ -48,12 +49,13 @@ export function OrdersToShipPage() {
                 )}
                 <button
                   type="button"
-                  disabled={ship.isPending}
+                  disabled={change.isPending}
                   aria-label={`Mark order ${number} as shipped`}
-                  onClick={() => ship.mutate({ id, number })}
+                  onClick={() => change.mutate({ id, type: 'ship' })}
                 >
                   Mark as shipped
                 </button>
+                <CancelOrder id={id} change={change} />
               </li>
             )
           })}
@@ -64,17 +66,7 @@ export function OrdersToShipPage() {
           {isFetchingNextPage ? 'Loading…' : 'Show more'}
         </button>
       )}
-      <div className="toast">
-        <ChangeError error={ship.error} />
-        <div role="status">
-          {ship.isSuccess && (
-            // The key restarts the fade after another order.
-            <p key={ship.submittedAt} className="notice fades">
-              Order {ship.variables.number} is marked as shipped.
-            </p>
-          )}
-        </div>
-      </div>
+      <OrderChangeResult change={change} />
     </>
   )
 }
