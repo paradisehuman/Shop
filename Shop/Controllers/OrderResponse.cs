@@ -18,9 +18,10 @@ public record OrderResponse(
     decimal TotalPrice,
     AddressResponse? Address,
     DateTimeOffset? ShippedAt,
+    DateTimeOffset? CancelledAt,
     IReadOnlyList<OrderItemResponse> Items)
 {
     public static OrderResponse From(Order order) => new(order.Id, order.CustomerId, order.CreatedAt, order.TotalPrice.Value,
-        order.Address is null ? null : AddressResponse.From(order.Address), order.ShippedAt,
+        order.Address is null ? null : AddressResponse.From(order.Address), order.ShippedAt, order.CancelledAt,
         order.Items.Select(i => new OrderItemResponse(i.ProductId, i.ProductTitle, i.UnitPrice.Value, i.Quantity)).ToList());
 }

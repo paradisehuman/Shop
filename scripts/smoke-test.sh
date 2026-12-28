@@ -255,8 +255,11 @@ handled=$(api_logs | grep -cF "Basket $basket for customer $customer has been co
 expect "times the event was handled after arriving twice" "$handled" 1
 
 # The customer confirmed their email before this purchase. The page with the orders shows the same short number.
-order=$(query "SELECT TOP 1 LOWER(CONVERT(varchar(36), Id)) FROM Orders WHERE CustomerId='$customer' ORDER BY CreatedAt DESC")
-order_email="query=to:shopper-$tag@example.com%20subject:${order%%-*}"
+find_newest_order() {
+  order=$(query "SELECT TOP 1 LOWER(CONVERT(varchar(36), Id)) FROM Orders WHERE CustomerId='$customer' ORDER BY CreatedAt DESC")
+  order_email="query=to:shopper-$tag@example.com%20subject:${order%%-*}"
+}
+find_newest_order
 # Argument: how many emails about the order to wait for. Prints how many there are.
 order_emails() {
   local emails=0
@@ -277,6 +280,20 @@ expect_post_status "status for shipping an order as the admin" "/api/Order/$orde
 expect_post_status "status for shipping it again" "/api/Order/$order/ship" '' 400
 who=shopper
 expect "emails after the order was shipped" "$(order_emails 2)" 2
+expect_post_status "status for cancelling a shipped order" "/api/Order/$order/cancel" '' 400
+
+stock=$(query "SELECT Stock FROM Products WHERE Id='$product'")
+buy; expect "purchase total of an order to cancel" "$total" 95
+find_newest_order
+expect "emails about that order" "$(order_emails 1)" 1
+who=racer
+expect_post_status "status for cancelling someone else's order" "/api/Order/$order/cancel" '' 404
+who=shopper
+expect_post_status "status for cancelling an order" "/api/Order/$order/cancel" '' 200
+expect_post_status "status for cancelling it again" "/api/Order/$order/cancel" '' 400
+expect "stock after cancelling" "$(query "SELECT Stock FROM Products WHERE Id='$product'")" "$stock"
+expect "waiting discounts after cancelling an order that used one" "$(query "SELECT COUNT(*) FROM Discounts WHERE CustomerId='$customer' AND Status='Active'")" 1
+expect "emails after the order was cancelled" "$(order_emails 2)" 2
 
 # From a made-up address, like the ones that nginx passes on, so that nobody else is refused afterwards.
 who=visitor

@@ -16,7 +16,7 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228174526_AddShipping";
+    public override string LastMigrationId => "20261228181007_AddCancelling";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -225,6 +225,9 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<DateTimeOffset?>("CancelledAt")
+                    .HasColumnType("datetimeoffset");
+
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("datetimeoffset");
 
@@ -239,10 +242,13 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("ShippedAt")
                     .HasColumnType("datetimeoffset");
 
+                b.Property<bool>("UsedDiscount")
+                    .HasColumnType("bit");
+
                 b.HasKey("Id");
 
                 b.HasIndex("CreatedAt")
-                    .HasFilter("[ShippedAt] IS NULL");
+                    .HasFilter("[ShippedAt] IS NULL AND [CancelledAt] IS NULL");
 
                 b.ToTable("Orders");
             });

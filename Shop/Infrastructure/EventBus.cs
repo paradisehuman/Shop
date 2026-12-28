@@ -111,5 +111,6 @@ public class EventBus(
         await bus.Subscribe<BasketCompletedEvent>();
         await bus.Subscribe<OrderCreatedEvent>();
         await bus.Subscribe<OrderShippedEvent>();
+        await bus.Subscribe<OrderCancelledEvent>();
     }
 }

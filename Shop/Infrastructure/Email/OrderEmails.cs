@@ -24,6 +24,13 @@ public class OrderEmails(ShopDbContext dbContext, IOptions<EmailOptions> options
         AddressOf(order, "We sent it to:")
     ]);
 
+    public Task SendCancelledAsync(Guid orderId) => SendAsync(orderId, "is cancelled", (order, number) =>
+    [
+        $"your order {number} is cancelled. We will not send:",
+        Join(order.Items.Select(NameOf)),
+        order.UsedDiscount ? null : "The 5% off your next purchase came with this order, so it is cancelled too."
+    ]);
+
     private async Task SendAsync(Guid orderId, string subject, Func<Order, string, string?[]> write)
     {
         var order = await dbContext.Orders.AsNoTracking().Include(o => o.Items).SingleAsync(o => o.Id == orderId);

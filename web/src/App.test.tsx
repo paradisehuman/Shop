@@ -29,6 +29,8 @@ class FakeApi {
     totalPrice: number
     address: typeof home | null
     shippedAt: string | null
+    cancelledAt: string | null
+    usedDiscount: boolean
   }[] = []
   /** Answers the next change with this error. */
   failNext: { status: number; detail: string } | null = null
@@ -74,7 +76,7 @@ class FakeApi {
       }
       if (name === 'DiscountTotal') return { data: { discountTotal: 12.5 } }
       if (name === 'OrdersToShip') {
-        const nodes = this.orders.filter((order) => !order.shippedAt).map((order) => ({ ...order, items: items(order.quantity) }))
+        const nodes = this.orders.filter((order) => !order.shippedAt && !order.cancelledAt).map((order) => ({ ...order, items: items(order.quantity) }))
         return { data: { ordersToShip: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } }
       }
       return { data: { allProducts: { nodes: this.products, pageInfo: { hasNextPage: false, endCursor: null } } } }
@@ -89,18 +91,25 @@ class FakeApi {
     }
     const mine = this.orders.filter((order) => order.owner === this.signedIn)
     if (name === 'ActiveDiscount') {
-      return { data: { activeDiscount: mine.length ? { title: '5% off next purchase', value: 0.05 } : null } }
+      return { data: { activeDiscount: this.hasDiscount(this.signedIn) ? { title: '5% off next purchase', value: 0.05 } : null } }
     }
     // The newest first, like the API.
     return { data: { orders: mine.reverse().map((order) => ({ ...order, items: items(order.quantity) })) } }
   }
 
+  /** Every purchase gives one, and cancelling one that used none takes it back. */
+  private hasDiscount(owner: string) {
+    return this.orders.some((order) => order.owner === owner && !order.usedDiscount && !order.cancelledAt)
+  }
+
   private change(request: string, body: Record<string, string>, params: URLSearchParams) {
     if (!this.signedIn && !/Account/.test(request)) return new Response(null, { status: 401 })
-    const [, orderId] = /^POST .*api\/Order\/(.+)\/ship$/.exec(request) ?? []
+    const [, orderId, step] = /^POST .*api\/Order\/(.+)\/(ship|cancel)$/.exec(request) ?? []
     if (orderId) {
-      if (this.signedIn !== admin.email) return new Response(null, { status: 403 })
-      this.orders.find((order) => order.id === orderId)!.shippedAt = '2026-12-24T12:00:00Z'
+      const order = this.orders.find((order) => order.id === orderId)!
+      const allowed = this.signedIn === admin.email || (step === 'cancel' && this.signedIn === order.owner)
+      if (!allowed) return new Response(null, { status: 403 })
+      order[step === 'ship' ? 'shippedAt' : 'cancelledAt'] = '2026-12-24T12:00:00Z'
       return new Response()
     }
     const [, id, action] = /api\/Product\/(\w+)(.*)$/.exec(request) ?? []
@@ -150,7 +159,8 @@ class FakeApi {
       }
       case 'POST /backend/checkout': {
         const basket = this.baskets[body.basketId]
-        const discount = this.orders.some((order) => order.owner === basket.owner) ? 0.95 : 1
+        const usedDiscount = this.hasDiscount(basket.owner)
+        const discount = usedDiscount ? 0.95 : 1
         const price = basket.isReserved ? lamp.price : this.products[0].price
         const totalPrice = basket.quantity * price * discount
         if (Number(body.expectedTotal) !== totalPrice) {
@@ -165,6 +175,8 @@ class FakeApi {
           totalPrice,
           address: body.address as unknown as typeof home,
           shippedAt: null,
+          cancelledAt: null,
+          usedDiscount,
         })
         return Response.json('Purchase completed.')
       }
@@ -1055,6 +1067,8 @@ function addOrders(...orders: Partial<FakeApi['orders'][number]>[]) {
     totalPrice: 100,
     address: home,
     shippedAt: null,
+    cancelledAt: null,
+    usedDiscount: false,
     ...order,
   }))
 }
@@ -1107,4 +1121,85 @@ test('a customer can not open the orders to send', async () => {
   addOrders({ owner: omar.email })
   open('/manage/orders')
   expect(await screen.findByText('Only an admin can open this page.')).toBeVisible()
+})
+
+test('a customer cancels an order after confirming it', async () => {
+  addOrders({})
+  const user = open('/orders')
+  await user.click(await screen.findByRole('button', { name: 'Cancel order order-0' }))
+  const question = screen.getByRole('group', { name: 'Cancel order order-0?' })
+  expect(question).toHaveTextContent("This can't be undone.")
+  expect(question).toHaveTextContent('The 5% off your next purchase came with it and goes too.')
+
+  // The first click changes nothing yet, and the safe answer has the focus.
+  const keep = within(question).getByRole('button', { name: 'Keep it' })
+  expect(keep).toHaveFocus()
+  await user.click(keep)
+  expect(api.orders[0].cancelledAt).toBeNull()
+  expect(screen.getByRole('button', { name: 'Cancel order order-0' })).toHaveFocus()
+
+  await user.click(screen.getByRole('button', { name: 'Cancel order order-0' }))
+  await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+
+  expect(await screen.findByText('Order order-0 is cancelled.')).toBeVisible()
+  expect(await screen.findByText(/^Cancelled Dec 24, 2026/)).toBeVisible()
+  expect(screen.queryByText('Preparing')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Cancel order/ })).not.toBeInTheDocument()
+})
+
+test('cancelling says nothing about the discount if it stays', async () => {
+  addOrders({ usedDiscount: true })
+  const user = open('/orders')
+  await user.click(await screen.findByRole('button', { name: 'Cancel order order-0' }))
+  expect(screen.getByRole('group')).not.toHaveTextContent('5%')
+})
+
+test('orders that are shipped or cancelled can not be cancelled', async () => {
+  addOrders({ shippedAt: '2026-12-24T12:00:00Z' }, { cancelledAt: '2026-12-24T12:00:00Z' })
+  open('/orders')
+  expect(await screen.findAllByRole('listitem')).toHaveLength(2)
+  expect(screen.queryByRole('button', { name: /^Cancel order/ })).not.toBeInTheDocument()
+})
+
+test('an order that is shipped while the customer decides stays', async () => {
+  addOrders({})
+  const user = open('/orders')
+  await user.click(await screen.findByRole('button', { name: 'Cancel order order-0' }))
+  api.orders[0].shippedAt = '2026-12-24T12:00:00Z'
+  api.failNext = { status: 400, detail: "This order is already shipped and can't be cancelled." }
+  await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent("This order is already shipped and can't be cancelled.")
+  expect(await screen.findByText(/^Shipped Dec 24, 2026/)).toBeVisible()
+})
+
+test('the message about a waiting discount goes when its purchase is cancelled', async () => {
+  fillBasket(1)
+  const user = open('/checkout')
+  await pay(user)
+  expect(await screen.findByText(/You have a discount waiting/)).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Cancel order order-0' }))
+  await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+
+  await waitFor(() => expect(screen.queryByText(/You have a discount waiting/)).not.toBeInTheDocument())
+  expect(screen.queryByText(/Purchase complete/)).not.toBeInTheDocument()
+})
+
+test('the admin cancels an order instead of sending it', async () => {
+  addOrders({ owner: omar.email }, {})
+  api.signedIn = admin.email
+  const user = open('/manage/orders')
+  await user.click(await screen.findByRole('button', { name: 'Cancel order order-0' }))
+  const question = screen.getByRole('group', { name: 'Cancel order order-0?' })
+  expect(question).toHaveTextContent("This can't be undone.")
+  expect(question).not.toHaveTextContent('your next purchase')
+  await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+
+  expect(await screen.findByText('Order order-0 is cancelled.')).toBeVisible()
+  await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1))
+
+  await user.click(screen.getByRole('button', { name: 'Mark order order-1 as shipped' }))
+  expect(await screen.findByText('Order order-1 is marked as shipped.')).toBeVisible()
+  expect(screen.queryByText('Order order-0 is cancelled.')).not.toBeInTheDocument()
 })

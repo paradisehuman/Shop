@@ -1,13 +1,16 @@
 import { Link, useLocation } from 'react-router'
 import { dateTime } from '../dates'
 import { money } from '../money'
-import { useDiscount, useOrders } from '../shop'
+import { CancelOrder, numberOf, OrderChangeResult } from '../orders'
+import { useChangeOrder, useDiscount, useOrders } from '../shop'
 import { LoadError, Loading } from '../ui'
 
 export function OrdersPage() {
   const { data: orders, error, refetch } = useOrders()
   const { data: discount } = useDiscount()
-  const purchased = useLocation().state?.purchased
+  const change = useChangeOrder()
+  // The newest order is the one just bought. The message goes when it is cancelled.
+  const purchased = useLocation().state?.purchased && !orders?.[0]?.cancelledAt
 
   return (
     <>
@@ -38,12 +41,18 @@ export function OrdersPage() {
               <li key={order.id} className="card">
                 <div>
                   <h2>
-                    Order <code>{order.id.slice(0, 8)}</code>
+                    Order <code>{numberOf(order.id)}</code>
                   </h2>
                   <time className="muted" dateTime={order.createdAt}>
                     {dateTime(order.createdAt)}
                   </time>
-                  <p className="label">{order.shippedAt ? `Shipped ${dateTime(order.shippedAt)}` : 'Preparing'}</p>
+                  <p className="label">
+                    {order.shippedAt
+                      ? `Shipped ${dateTime(order.shippedAt)}`
+                      : order.cancelledAt
+                        ? `Cancelled ${dateTime(order.cancelledAt)}`
+                        : 'Preparing'}
+                  </p>
                 </div>
                 <dl>
                   {order.items.map((item) => (
@@ -70,11 +79,19 @@ export function OrdersPage() {
                     To {to.name}, {to.street}, {to.postalCode} {to.city}, {to.country}
                   </p>
                 )}
+                {!order.shippedAt && !order.cancelledAt && (
+                  <CancelOrder
+                    id={order.id}
+                    note={order.usedDiscount ? undefined : 'The 5% off your next purchase came with it and goes too.'}
+                    change={change}
+                  />
+                )}
               </li>
             )
           })}
         </ul>
       )}
+      <OrderChangeResult change={change} />
     </>
   )
 }

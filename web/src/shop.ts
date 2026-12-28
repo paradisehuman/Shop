@@ -106,6 +106,8 @@ const OrdersQuery = graphql(`
       createdAt
       totalPrice
       shippedAt
+      cancelledAt
+      usedDiscount
       address {
         name
         street
@@ -323,10 +325,10 @@ export const useCheckout = () =>
     await change('POST', '/checkout', purchase)
   })
 
-/** Marks an order as shipped. The number is only for the message on the page. */
-export const useShip = () =>
-  useChange(async ({ id }: { id: string; number: string }) => {
-    await change('POST', `/api/Order/${id}/ship`)
+/** Only the admin can ship. As one hook, it has one result to show at a time. */
+export const useChangeOrder = () =>
+  useChange(async ({ id, type }: { id: string; type: 'ship' | 'cancel' }) => {
+    await change('POST', `/api/Order/${id}/${type}`)
   })
 
 export const useAddSampleProducts = () =>

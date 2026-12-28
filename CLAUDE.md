@@ -56,7 +56,7 @@ Change the stock of a basket item only through `BasketItem.Reserve` and `Release
 
 `CleanupBackgroundService` runs `OldDataCleaner` every hour. It deletes baskets, bought or not, 90 days after their last change, and inbox rows after 30 days. The times are under `Cleanup` in `appsettings.json`.
 
-- Bought baskets disappear, so read what was sold from the orders. The total of all discounts is the full price of the ordered items minus what was paid.
+- Bought baskets disappear, so read what was sold from the orders. The total of all discounts is the full price of the ordered items minus what was paid, without cancelled orders.
 - An open basket that still holds stock must never be deleted, or the stock is lost.
 - Reads go ahead of writes in this database, so the statement that deletes has to check the age again, and not only the search before it.
 - The first run is one interval after the start, so that the inbox can skip repeats that waited while the app was down.
@@ -68,7 +68,10 @@ A basket holds an item's price for as long as it holds its stock. Calculate with
 
 ### Orders
 
-- What was bought never changes. Only `Order.Ship` changes an order, and `RowVersion` lets only one of several requests do it.
+- What was bought never changes. Only `Order.Ship` and `Order.Cancel` change an order. They exclude each other, and `RowVersion` lets only one of several requests succeed.
+- `OrderService.CancelAsync` cancels, returns the stock and takes back the waiting discount in one save. A discount waits exactly if one purchase without a discount is left, and `CancellingTests` checks this for many sequences.
+- Use `Order.UsedDiscount` to ask whether an order had a discount, never the prices: 5% of a few cents rounds to nothing.
+- Leave out cancelled orders wherever sales or discounts are added up.
 - `Address` is personal data. Events about orders carry only the ID, so that it gets into no event, log or trace.
 - Orders from before the shop asked for an address have none, and count as shipped.
 - `ordersToShip` is the only place that shows other customers' orders, and only to the admin.
@@ -88,7 +91,7 @@ ASP.NET Core Identity, in `Infrastructure/Identity`. An `Account` belongs to one
 
 An email is a row in `Emails`, saved with the change it belongs to. `EmailBackgroundService` runs `EmailSender`, which sends it and deletes the row. Never send one directly from a request or a consumer: the email server may be down.
 
-- `OrderEmails` writes one for every order and another when it is shipped, and only to a confirmed address. It must show the same number, items, discount and total as the page with the orders.
+- `OrderEmails` writes one for every order and another when it is shipped or cancelled, and only to a confirmed address. It must show the same number, items, discount and total as the page with the orders.
 - `AccountEmails` writes the emails with links. `TakeTurnAsync` allows one of each kind every five minutes, also for requests at the same time. Only it may change `ConfirmationWrittenAt` and `PasswordResetWrittenAt`, and `SaveChanges` ignores them, because Identity always saves the whole account.
 - Links use `Email:ShopUrl`, never the host of the request, and carry their token after a `#`, which no server sees.
 - Emails to an unconfirmed address must not contain anything that a visitor typed, such as the first name, and nothing private.
@@ -157,6 +160,7 @@ Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain
 - The admin's changes to products all go through `useChangeProduct`, so the "Manage" page has one result to show at a time.
 - Each `BasketLine` has its own `useChangeQuantity`, so that quick clicks add up and an error shows next to its item. It sends the new number, never a change.
 - Pages behind an emailed link read it with `useEmailedLink` and act only after a click, because some email programs open links by themselves.
+- An order changes only through `useChangeOrder`, one per page. `CancelOrder` in `orders.tsx` asks before it cancels, and says so if the waiting discount goes too.
 - The checkout form keeps the typed address in `Checkout`, because the form is hidden while a purchase runs and must come back filled in.
 - `afterDiscount` in `money.ts` must round like the stored order total.
 - The colours are at the top of `styles.css`, each with a light and a dark value. `--accent` is only for things people can click.

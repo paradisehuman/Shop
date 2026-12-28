@@ -61,7 +61,9 @@ public record OrderView(
     DateTimeOffset CreatedAt,
     decimal TotalPrice,
     [property: GraphQLDescription("Null for orders from before the shop asked for it.")] AddressView? Address,
-    [property: GraphQLDescription("Null while the order is being prepared.")] DateTimeOffset? ShippedAt,
+    [property: GraphQLDescription("An order without this and without cancelledAt is being prepared.")] DateTimeOffset? ShippedAt,
+    DateTimeOffset? CancelledAt,
+    [property: GraphQLDescription("If not, cancelling the order takes back the discount for the next purchase.")] bool UsedDiscount,
     IReadOnlyList<OrderItemView> Items)
 {
     /// <summary>For database queries, so only these columns are read.</summary>
@@ -70,7 +72,7 @@ public record OrderView(
         o.Address == null
             ? null
             : new AddressView(o.Address.Name, o.Address.Street, o.Address.PostalCode, o.Address.City, o.Address.Country),
-        o.ShippedAt,
+        o.ShippedAt, o.CancelledAt, o.UsedDiscount,
         o.Items.Select(i => new OrderItemView(i.ProductId, i.ProductTitle, i.UnitPrice.Value, i.Quantity)).ToList());
 
     internal static readonly Func<Order, OrderView> From = Projection.Compile();

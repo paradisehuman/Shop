@@ -43,9 +43,9 @@ type Query {
     @cost(weight: "10")
   "A product that is on sale. The admin can read the others too."
   product(id: UUID!): Product @cost(weight: "10")
-  "For the admin: the total of all discounts so far."
+  "For the admin: the total of all discounts so far, without cancelled orders."
   discountTotal: Decimal @cost(weight: "10")
-  "For the admin: the orders that are not shipped yet, the oldest first."
+  "For the admin: the orders that still have to be sent, the oldest first."
   ordersToShip(
     "Returns the first _n_ elements from the list."
     first: Int
@@ -141,8 +141,11 @@ type Order {
   totalPrice: Decimal!
   "Null for orders from before the shop asked for it."
   address: Address
-  "Null while the order is being prepared."
+  "An order without this and without cancelledAt is being prepared."
   shippedAt: DateTime
+  cancelledAt: DateTime
+  "If not, cancelling the order takes back the discount for the next purchase."
+  usedDiscount: Boolean!
   items: [OrderItem!]!
 }
 

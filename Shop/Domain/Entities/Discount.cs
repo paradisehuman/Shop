@@ -39,6 +39,17 @@ public class Discount : IHasDomainEvents
         Status = DiscountStatus.Used;
     }
 
+    /// <summary>For a cancelled purchase, or people could buy and cancel just to get a discount.</summary>
+    public void TakeBack()
+    {
+        if (Status != DiscountStatus.Active)
+        {
+            throw new BusinessRuleException("Discount is not active and cannot be taken back.");
+        }
+
+        Status = DiscountStatus.TakenBack;
+    }
+
     private readonly List<DomainEvent> _domainEvents = [];
     [JsonIgnore]
     public IReadOnlyCollection<DomainEvent> DomainEvents => _domainEvents.AsReadOnly();

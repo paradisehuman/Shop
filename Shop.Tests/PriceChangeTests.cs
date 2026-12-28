@@ -27,7 +27,7 @@ public class PriceChangeTests
         var discounts = new DiscountRepository(_db);
         _baskets = new BasketService(new BasketRepository(_db), new ProductService(new ProductRepository(_db)), discounts,
             new DiscountService(discounts), customers);
-        _orders = new OrderService(new OrderRepository(_db), customers);
+        _orders = new OrderService(new OrderRepository(_db), customers, new ProductRepository(_db), new DiscountRepository(_db));
         _checkout = new CheckoutService(_baskets, _orders);
 
         var customer = new Customer("Test");
