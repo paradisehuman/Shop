@@ -291,9 +291,73 @@ div.notice,
   justify-self: end;
 }
 
+/* Manage */
+
+.lines.managed li {
+  grid-template-columns: 4.5rem minmax(10rem, 1fr) auto;
+}
+
+.facts,
+.actions,
+.actions form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.facts {
+  column-gap: 1rem;
+}
+
+/* Keeps "Remove stock" apart from the buttons for the product itself. */
+.managed form {
+  margin-right: 1rem;
+}
+
+.managed input {
+  width: 7rem;
+}
+
+/* As wide as "Put back on sale", so that the rows line up. */
+.managed .actions > button:last-child {
+  min-width: 10rem;
+}
+
+@media (max-width: 56rem) {
+  .lines.managed li {
+    grid-template-columns: 4.5rem 1fr;
+  }
+
+  .managed .actions {
+    grid-column: 1 / -1;
+  }
+}
+
+dialog {
+  width: min(32rem, calc(100% - 2rem));
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  color: inherit;
+  background: var(--surface);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+dialog form {
+  display: grid;
+  gap: 1rem;
+}
+
 @media (max-width: 32rem) {
   .lines li {
     grid-template-columns: 4rem 1fr auto;
+  }
+
+  .managed input {
+    width: 100%;
   }
 
   .lines button {
@@ -310,7 +374,8 @@ label {
   font-weight: 600;
 }
 
-input {
+input,
+textarea {
   width: 100%;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--muted);

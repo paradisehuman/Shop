@@ -29,7 +29,7 @@ This starts the UI, the API, SQL Server and RabbitMQ, and creates the database. 
 | GraphQL editor | http://localhost:8080/graphql |
 | RabbitMQ management | http://localhost:15672 (`guest` / `guest`) |
 
-The shop is empty at first. Sign in as the admin, with `admin@example.com` and `AdminPass@word`, and the UI offers to add sample products. To choose another password, set `ADMIN_PASSWORD` before the first start. The API uses it only when it creates the admin.
+The shop is empty at first. Sign in as the admin, with `admin@example.com` and `AdminPass@word`, and the UI offers to add sample products. The admin's "Manage" page adds, edits and restocks products and takes them off sale. To choose another password, set `ADMIN_PASSWORD` before the first start. The API uses it only when it creates the admin.
 
 If a port is taken, set `WEB_PORT`, `SHOP_PORT` or `RABBITMQ_UI_PORT`. How long a basket keeps its stock, and how often the app checks, are set under `BasketReservation` in [`appsettings.json`](Shop/appsettings.json). The passwords are defaults for local development only. `docker compose down` stops everything, and adding `-v` also deletes the database.
 
@@ -202,7 +202,7 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 ## Current limitations
 
 - Abandoned baskets give their stock back, but the baskets themselves are never deleted.
-- The UI has no page for managing products yet. An admin can add the samples there, and does the rest through the API.
+- Pictures can't be uploaded. A product has the address of its picture.
 - The shop can't send email, so emails are not confirmed and a forgotten password can't be reset.
 - Event consumers only log what they receive.
 - The inbox keeps one row per handled event, and nothing deletes old rows yet.

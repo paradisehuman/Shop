@@ -1,6 +1,14 @@
-import { useLocation, useNavigate } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 import { money } from '../money'
-import { type ChosenProduct, isNotSignedIn, useAddSampleProducts, useAddToBasket, useMe, useProducts } from '../shop'
+import {
+  type ChosenProduct,
+  isNotSignedIn,
+  useAddSampleProducts,
+  useAddToBasket,
+  useAllProducts,
+  useMe,
+  useProducts,
+} from '../shop'
 import { ChangeError, LoadError, Loading, ProductPicture } from '../ui'
 
 export function ProductsPage() {
@@ -76,15 +84,33 @@ export function ProductsPage() {
 
 function EmptyShop() {
   const { data: me } = useMe()
+  const { data: all, error, refetch } = useAllProducts()
   const addSamples = useAddSampleProducts()
+
+  if (!me?.isAdmin) {
+    return (
+      <div className="empty">
+        <p>No products are on sale right now. An admin can add some.</p>
+        {/* Someone who was the admin until now is told why adding the samples failed. */}
+        <ChangeError error={addSamples.error} />
+      </div>
+    )
+  }
+  if (!all) return error ? <LoadError error={error} onRetry={refetch} /> : <Loading />
+  if (all.pages[0].products.length > 0) {
+    return (
+      <div className="empty">
+        <p>No products are on sale right now.</p>
+        <Link to="/manage">Manage products</Link>
+      </div>
+    )
+  }
   return (
     <div className="empty">
-      <p>The shop has no products yet.{!me?.isAdmin && ' An admin can add some.'}</p>
-      {me?.isAdmin && (
-        <button type="button" disabled={addSamples.isPending} onClick={() => addSamples.mutate()}>
-          {addSamples.isPending ? 'Adding…' : 'Add sample products'}
-        </button>
-      )}
+      <p>The shop has no products yet.</p>
+      <button type="button" disabled={addSamples.isPending} onClick={() => addSamples.mutate()}>
+        {addSamples.isPending ? 'Adding…' : 'Add sample products'}
+      </button>
       <ChangeError error={addSamples.error} />
     </div>
   )

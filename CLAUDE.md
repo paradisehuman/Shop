@@ -102,8 +102,9 @@ Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain
 
 - After changing the GraphQL schema, update `web/schema.graphql` from `/graphql?sdl` (command in the README), or `Schema_Should_MatchTheCopyInTheWebProject` fails. `web/src/gql` is generated from it and not committed.
 - Changes go through `useChange`, which runs them one at a time and then reloads everything on screen.
-- Hooks for a customer's own data use `useMine`, which puts the email in the query key, so a customer never sees the last one's data. Pages that need a sign-in go inside `SignedInOnly` in `App.tsx`.
+- Hooks for a customer's own data use `useMine`, which puts the email in the query key, so a customer never sees the last one's data. Pages that need a sign-in go inside `SignedInOnly` in `App.tsx`, and pages for the admin inside `AdminOnly` too.
 - The browser calls `/backend/...`, which Vite (development) and nginx (compose) forward to the API without the prefix. The prefix keeps the UI's `/checkout` page apart from the API's `/checkout`.
+- The admin's changes to products all go through `useChangeProduct`, so the "Manage" page has one result to show at a time.
 - `afterDiscount` in `money.ts` must round like the stored order total.
 
 ### Terraform
