@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Shop is an e-commerce backend (ASP.NET Core, .NET 10, EF Core, SQL Server, RabbitMQ via Rebus) built with Domain-Driven Design, with a small React UI in `web`. The README has the endpoint list and known limitations; `docs/adr/adr.md` has the reasons behind the design.
+Shop is an e-commerce backend (ASP.NET Core, .NET 11, EF Core, SQL Server, RabbitMQ via Rebus) built with Domain-Driven Design, with a small React UI in `web`. The README has the endpoint list and known limitations; `docs/adr/adr.md` has the reasons behind the design.
 
 ## Commands
 

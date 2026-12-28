@@ -1,7 +1,7 @@
 # Shop
 
 [![CI](https://github.com/paradisehuman/Shop/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/paradisehuman/Shop/actions/workflows/ci.yml)
-![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
+![.NET 11](https://img.shields.io/badge/.NET-11-512BD4)
 
 Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design, with a small React UI on top. It covers the path from product to purchase:
 
@@ -69,7 +69,7 @@ flowchart LR
     Client([Other clients]) -->|"REST: changes and simple reads"| Controllers
     Client -->|"GraphQL: reads"| GraphQL
 
-    subgraph API["Shop API (ASP.NET Core, .NET 10)"]
+    subgraph API["Shop API (ASP.NET Core, .NET 11)"]
         GraphQL["GraphQL queries"] --> Services
         Controllers --> Services["Application services<br/>Account, Basket, Checkout,<br/>Product, Discount"]
         Services --> Domain["Domain<br/>Aggregates, value objects,<br/>domain events"]
@@ -176,7 +176,7 @@ curl -f "http://localhost:8080/graphql?sdl" -o web/schema.graphql
 
 ## Tests
 
-With the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) installed and Docker running:
+With the [.NET 11 SDK](https://dotnet.microsoft.com/download/dotnet/11.0) installed and Docker running:
 
 ```bash
 dotnet test
@@ -202,7 +202,7 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 
 ## Tech stack
 
-.NET 10, ASP.NET Core, ASP.NET Core Identity, Hot Chocolate (GraphQL), EF Core 10, SQL Server 2022, RabbitMQ, Rebus, xUnit, Moq, AwesomeAssertions, Testcontainers, React, TypeScript, Vite, TanStack Query, Vitest, Docker Compose, Terraform and GitHub Actions.
+.NET 11, ASP.NET Core, ASP.NET Core Identity, Hot Chocolate (GraphQL), EF Core 11, SQL Server 2022, RabbitMQ, Rebus, xUnit, Moq, AwesomeAssertions, Testcontainers, React, TypeScript, Vite, TanStack Query, Vitest, Docker Compose, Terraform and GitHub Actions.
 
 ## License
 
