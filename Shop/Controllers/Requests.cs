@@ -37,4 +37,7 @@ public record AddBasketItemRequest(
     [property: JsonRequired] Guid ProductId,
     [property: JsonRequired] int Quantity);
 
+/// <summary>The new number, not a change.</summary>
+public record ChangeQuantityRequest([property: JsonRequired] int Quantity);
+
 public record CheckoutRequest([property: JsonRequired] Guid BasketId, decimal? ExpectedTotal = null);

@@ -58,6 +58,9 @@ public abstract class ApiTestBase(ShopApiFactory factory)
     protected static Task<HttpResponseMessage> AddItemAsync(HttpClient customer, Guid basket, Guid product, int quantity) =>
         customer.PutAsJsonAsync("/api/Basket", new AddBasketItemRequest(basket, product, quantity));
 
+    protected static Task<HttpResponseMessage> ChangeQuantityAsync(HttpClient customer, Guid basket, Guid product, int quantity) =>
+        customer.PutAsJsonAsync($"/api/Basket/{basket}/items/{product}", new { quantity });
+
     protected static Task<HttpResponseMessage> CheckoutAsync(HttpClient customer, Guid basket, decimal? expectedTotal = null) =>
         customer.PostAsJsonAsync("/checkout", new CheckoutRequest(basket, expectedTotal));
 

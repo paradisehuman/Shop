@@ -15,7 +15,8 @@ class FakeApi {
   accounts: (typeof sara & { isAdmin?: boolean })[] = [sara, omar, admin]
   /** The email of the signed-in customer. The browser keeps this in a cookie. */
   signedIn: string | null = sara.email
-  baskets: Record<string, { owner: string; quantity: number; status: string; isReserved: boolean }> = {}
+  /** A reserved item holds its price, which is the 100 that every test starts with unless it says otherwise. */
+  baskets: Record<string, { owner: string; quantity: number; status: string; isReserved: boolean; heldPrice?: number }> = {}
   orders: { id: string; owner: string; createdAt: string; quantity: number; totalPrice: number }[] = []
   /** Answers the next change with this error. */
   failNext: { status: number; detail: string } | null = null
@@ -36,11 +37,9 @@ class FakeApi {
 
   private query(query: string) {
     const name = /query (\w+)/.exec(query)![1]
-    // A reserved item keeps the price of 100 that every test starts with.
-    const unitPrice = (isReserved: boolean) => (isReserved ? lamp.price : this.products[0].price)
-    const items = (quantity: number, isReserved = true) =>
+    const items = (quantity: number, isReserved = true, unitPrice = lamp.price) =>
       quantity
-        ? [{ quantity, unitPrice: unitPrice(isReserved), isReserved, product: this.products[0], productId: lamp.id, productTitle: lamp.title }]
+        ? [{ quantity, unitPrice, isReserved, product: this.products[0], productId: lamp.id, productTitle: lamp.title }]
         : []
 
     if (name === 'Products') {
@@ -65,8 +64,9 @@ class FakeApi {
       const open = Object.entries(this.baskets).find(([, b]) => b.owner === this.signedIn && b.status === 'ACTIVE')
       if (!open) return { data: { openBasket: null } }
       const [id, basket] = open
-      const totalPrice = basket.quantity * unitPrice(basket.isReserved)
-      return { data: { openBasket: { id, totalPrice, items: items(basket.quantity, basket.isReserved) } } }
+      const unitPrice = basket.isReserved ? (basket.heldPrice ?? lamp.price) : this.products[0].price
+      const totalPrice = basket.quantity * unitPrice
+      return { data: { openBasket: { id, totalPrice, items: items(basket.quantity, basket.isReserved, unitPrice) } } }
     }
     const mine = this.orders.filter((order) => order.owner === this.signedIn)
     if (name === 'ActiveDiscount') {
@@ -80,6 +80,8 @@ class FakeApi {
     if (!this.signedIn && !/Account/.test(request)) return new Response(null, { status: 401 })
     const [, id, action] = /api\/Product\/(\w+)(.*)$/.exec(request) ?? []
     if (id) return this.changeProduct(this.products.find((product) => product.id === id)!, action, body)
+    const [, basketId] = /^PUT .*api\/Basket\/(.+)\/items\/lamp$/.exec(request) ?? []
+    if (basketId) return this.changeQuantity(this.baskets[basketId], Number(body.quantity))
     switch (request) {
       case 'POST /backend/api/Account/register':
         this.accounts.push(body as typeof sara)
@@ -134,6 +136,21 @@ class FakeApi {
       default:
         throw new Error(`Unexpected request: ${request}`)
     }
+  }
+
+  private changeQuantity(basket: FakeApi['baskets'][string], quantity: number) {
+    const [product] = this.products
+    const available = product.stock + (basket.isReserved ? basket.quantity : 0)
+    if (quantity > basket.quantity) {
+      if (quantity > available) {
+        return Response.json({ detail: `You can have at most ${available} of Lamp.` }, { status: 400 })
+      }
+      basket.isReserved = true
+      basket.heldPrice = product.price
+    }
+    if (basket.isReserved) product.stock = available - quantity
+    basket.quantity = quantity
+    return new Response()
   }
 
   private changeProduct(product: typeof lamp, action: string, body: object) {
@@ -257,6 +274,104 @@ test.each([
 
   await user.click(screen.getByRole('button', { name: 'Remove Lamp' }))
   expect(await screen.findByText('Your basket is empty.')).toBeVisible()
+})
+
+test('an abandoned basket can be bought after taking only what is left', async () => {
+  abandonBasket(1)
+  const user = open('/basket')
+  expect(await screen.findByText('Only 1 left')).toBeVisible()
+
+  await user.click(fewer())
+  await user.click(await screen.findByRole('link', { name: 'Go to checkout' }))
+  await user.click(await screen.findByRole('button', { name: 'Complete purchase' }))
+
+  expect(await screen.findByText(/Purchase complete/)).toBeVisible()
+  expect(api.orders[0].quantity).toBe(1)
+})
+
+/** A basket with reserved lamps for 100 each, next to the two lamps that are still in stock. */
+function fillBasket(quantity: number) {
+  api.baskets['basket-0'] = { owner: sara.email, quantity, status: 'ACTIVE', isReserved: true }
+}
+
+const fewer = () => screen.getByRole('button', { name: 'One fewer Lamp' })
+const more = () => screen.getByRole('button', { name: 'One more Lamp' })
+/** The number between the two buttons. */
+const shownQuantity = () => fewer().nextSibling
+
+test('− and + change how many are in the basket, but not to zero', async () => {
+  fillBasket(1)
+  const user = open('/basket')
+  expect(await screen.findByText('1 × $100.00')).toBeVisible()
+  expect(screen.queryByText(/today's price/)).not.toBeInTheDocument()
+  expect(fewer()).toBeDisabled()
+
+  await user.click(more())
+  expect(await screen.findByText('2 × $100.00')).toBeVisible()
+  expect(screen.getByText('Total').nextSibling).toHaveTextContent('$200.00')
+  expect(screen.getByLabelText(', 2 in it')).toBeVisible()
+  expect(api.products[0].stock).toBe(1)
+
+  await user.click(fewer())
+  expect(await screen.findByText('1 × $100.00')).toBeVisible()
+  expect(fewer()).toBeDisabled()
+  expect(api.products[0].stock).toBe(2)
+})
+
+test('quick clicks all count while the first one is still being saved', async () => {
+  fillBasket(1)
+  const user = open('/basket')
+  await screen.findByText('1 × $100.00')
+  const answer = holdBack('/items/lamp')
+
+  await user.click(more())
+  await user.click(more())
+  expect(shownQuantity()).toHaveTextContent('3')
+  expect(screen.getByText('1 × $100.00')).toBeVisible()
+  answer()
+
+  expect(await screen.findByText('3 × $100.00')).toBeVisible()
+  expect(shownQuantity()).toHaveTextContent('3')
+})
+
+test('two clicks count even if they come before the page could change', async () => {
+  fillBasket(1)
+  open('/basket')
+  await screen.findByText('1 × $100.00')
+
+  fireEvent.click(more())
+  fireEvent.click(more())
+
+  expect(await screen.findByText('3 × $100.00')).toBeVisible()
+})
+
+test('asking for more than there is shows how many the customer can have', async () => {
+  fillBasket(1)
+  api.products[0].stock = 0
+  const user = open('/basket')
+  await screen.findByText('1 × $100.00')
+
+  await user.click(more())
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('You can have at most 1 of Lamp.')
+  await waitFor(() => expect(shownQuantity()).toHaveTextContent('1'))
+  expect(api.baskets['basket-0'].quantity).toBe(1)
+})
+
+test('the basket says that adding more moves the item to a new price', async () => {
+  fillBasket(2)
+  api.products[0].price = 150
+  const user = open('/basket')
+  expect(await screen.findByText('2 × $100.00')).toBeVisible()
+  const note = "Adding more changes all of them to today's price, $150.00."
+  expect(screen.getByText(note)).toBeVisible()
+
+  await user.click(fewer())
+  expect(await screen.findByText('1 × $100.00')).toBeVisible()
+  await user.click(more())
+
+  expect(await screen.findByText('2 × $150.00')).toBeVisible()
+  expect(screen.queryByText(note)).not.toBeInTheDocument()
 })
 
 test('a price that changes during checkout is shown before anything is bought', async () => {

@@ -18,7 +18,7 @@ public class Basket : IAggregateRoot, IHasDomainEvents
     public Guid CustomerId { get; private set; }
     [JsonInclude] public BasketStatus Status { get; private set; }
 
-    /// <summary>When an item was last added or removed. Looking at the basket does not count.</summary>
+    /// <summary>When an item was last added, changed or removed. Looking at the basket does not count.</summary>
     [JsonInclude] public DateTimeOffset LastChangedAt { get; private set; }
 
     private readonly List<DomainEvent> _domainEvents = [];
@@ -96,6 +96,42 @@ public class Basket : IAggregateRoot, IHasDomainEvents
         }
 
         return basketItem;
+    }
+
+    /// <summary>Sets how many of an item the customer wants, and takes or returns the stock for it.</summary>
+    public void ChangeQuantity(Guid productId, int quantity)
+    {
+        if (Status != BasketStatus.Active)
+            throw new BusinessRuleException("Cannot change a completed basket.");
+        if (quantity <= 0)
+            throw new BusinessRuleException("Quantity must be greater than zero.");
+
+        var item = Items.FirstOrDefault(i => i.Product.Id == productId);
+        if (item == null) throw new NotFoundException("Item not found in the basket.");
+        if (quantity == item.Quantity) return;
+
+        if (quantity < item.Quantity) item.DecreaseQuantity(item.Quantity - quantity);
+        else TakeMore(item, quantity);
+
+        LastChangedAt = DateTimeOffset.UtcNow;
+    }
+
+    private static void TakeMore(BasketItem item, int quantity)
+    {
+        var product = item.Product;
+        if (!product.IsOnSale)
+            throw new BusinessRuleException($"{product.Title} is no longer on sale.");
+
+        var available = product.Stock.Quantity + (item.IsReserved ? item.Quantity : 0);
+        if (quantity > available)
+            throw new BusinessRuleException(available == 0
+                ? $"{product.Title} is sold out."
+                : $"You can have at most {available} of {product.Title}.");
+
+        var added = quantity - item.Quantity;
+        item.IncreaseQuantity(added);
+        if (item.IsReserved) product.Stock.ReduceStock(added);
+        else item.Reserve();
     }
 
     public void RemoveItem(Guid productId)

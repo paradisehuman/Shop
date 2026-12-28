@@ -1,6 +1,7 @@
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { money } from '../money'
-import { useBasket, useRemoveFromBasket } from '../shop'
+import { useBasket, useChangeQuantity, useRemoveFromBasket } from '../shop'
 import { ChangeError, LoadError, Loading, ProductPicture } from '../ui'
 
 export function BasketPage() {
@@ -26,34 +27,13 @@ export function BasketPage() {
             <p className="notice" role="status">
               Some items are no longer reserved, because the basket was inactive for too long. You can buy them at
               today's price while they last.
-              {short && ' To check out, remove the items that are not available. If there are some left, you can add fewer.'}
+              {short && ' To check out, remove the items that are not available, or take fewer if there are some left.'}
             </p>
           )}
           <div className="split">
             <ul className="lines">
-              {basket.items.map(({ product, quantity, unitPrice, isReserved }) => (
-                <li key={product.id}>
-                  <ProductPicture title={product.title} picture={product.picture} />
-                  <div>
-                    <h2>{product.title}</h2>
-                    <p className="muted">
-                      {quantity} × {money(unitPrice)}
-                    </p>
-                    {isShort({ product, quantity, isReserved }) && (
-                      <p className="short">{missingText(product)}</p>
-                    )}
-                  </div>
-                  <strong>{money(quantity * unitPrice)}</strong>
-                  <button
-                    type="button"
-                    className="quiet"
-                    aria-label={`Remove ${product.title}`}
-                    disabled={remove.isPending}
-                    onClick={() => remove.mutate({ basketId: basket.id, productId: product.id })}
-                  >
-                    Remove
-                  </button>
-                </li>
+              {basket.items.map((item) => (
+                <BasketLine key={item.product.id} basketId={basket.id} item={item} remove={remove} />
               ))}
             </ul>
             <div className="card">
@@ -75,6 +55,75 @@ export function BasketPage() {
         </>
       )}
     </>
+  )
+}
+
+type Item = NonNullable<ReturnType<typeof useBasket>['data']>['items'][number]
+
+type LineProps = { basketId: string; item: Item; remove: ReturnType<typeof useRemoveFromBasket> }
+
+function BasketLine({ basketId, item, remove }: LineProps) {
+  const { product, quantity, unitPrice } = item
+  const change = useChangeQuantity()
+  // The number clicked last, until it is saved: the next click continues from there. It has its own state
+  // because `change` reports a new request a moment later, and a second click can come before that.
+  const [clicked, setClicked] = useState<number | null>(null)
+  const wanted = clicked ?? quantity
+
+  function take(quantity: number) {
+    setClicked(quantity)
+    // Runs only for the last click, once the page has the saved number.
+    change.mutate({ basketId, productId: product.id, quantity }, { onSettled: () => setClicked(null) })
+  }
+
+  return (
+    <li>
+      <ProductPicture title={product.title} picture={product.picture} />
+      <div>
+        <h2>{product.title}</h2>
+        <p className="muted">
+          {quantity} × {money(unitPrice)}
+        </p>
+        {isShort(item) && <p className="short">{missingText(product)}</p>}
+      </div>
+      <strong>{money(quantity * unitPrice)}</strong>
+      <div className="actions">
+        <div className="stepper" role="group" aria-label={`Quantity of ${product.title}`}>
+          <button
+            type="button"
+            className="quiet"
+            aria-label={`One fewer ${product.title}`}
+            disabled={wanted === 1}
+            onClick={() => take(wanted - 1)}
+          >
+            −
+          </button>
+          <span aria-live="polite">{wanted}</span>
+          <button
+            type="button"
+            className="quiet"
+            aria-label={`One more ${product.title}`}
+            onClick={() => take(wanted + 1)}
+          >
+            +
+          </button>
+        </div>
+        <button
+          type="button"
+          className="quiet"
+          aria-label={`Remove ${product.title}`}
+          disabled={remove.isPending}
+          onClick={() => remove.mutate({ basketId, productId: product.id })}
+        >
+          Remove
+        </button>
+      </div>
+      {/* Below the buttons, which would otherwise move away from the pointer when this disappears. */}
+      {product.isOnSale && product.price !== unitPrice && (
+        <p className="muted">Adding more changes all of them to today's price, {money(product.price)}.</p>
+      )}
+      <ChangeError error={change.error} />
+    </li>
   )
 }
 

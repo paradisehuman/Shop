@@ -72,6 +72,7 @@ const BasketQuery = graphql(`
           id
           title
           picture
+          price
           stock
           isOnSale
         }
@@ -232,6 +233,12 @@ export const useAddToBasket = () => useChange(({ id }: ChosenProduct) => addToBa
 export const useRemoveFromBasket = () =>
   useChange(async ({ basketId, productId }: { basketId: string; productId: string }) => {
     await change('DELETE', `/api/Basket?basketId=${basketId}&productId=${productId}`)
+  })
+
+/** Sends the new number and not a change, so a click that arrives twice counts once. */
+export const useChangeQuantity = () =>
+  useChange(async ({ basketId, productId, quantity }: { basketId: string; productId: string; quantity: number }) => {
+    await change('PUT', `/api/Basket/${basketId}/items/${productId}`, { quantity })
   })
 
 export const useCheckout = () =>

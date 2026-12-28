@@ -8,7 +8,7 @@ Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design, 
 - **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock. Two customers can't both get the last item.
 - **Customers** register with an email and password. They reach only their own baskets, orders and discounts.
 - **The admin** adds, edits and restocks products, takes them off sale, and sees the total of all discounts.
-- **Baskets** belong to a customer and are locked once purchased. After 30 minutes without changes, a basket's stock goes back on sale. Its items stay, and checkout reserves them again if there is enough stock. A basket holds the price of an item for as long as it holds the stock, so a price change never surprises a customer who is shopping.
+- **Baskets** belong to a customer and are locked once purchased. After 30 minutes without changes, a basket's stock goes back on sale. Its items stay, and checkout reserves them again if there is enough stock. A basket holds the price of an item for as long as it holds the stock, so a price change never surprises a customer who is shopping. Taking fewer keeps that price, and adding more moves the whole item to today's price.
 - **Checkout** completes the basket, saves an order and gives the customer 5% off their next purchase. Each discount works once.
 - **Domain events**, such as `BasketCompletedEvent`, are saved with the change that caused them, then sent to RabbitMQ and handled by Rebus consumers. If RabbitMQ is down, they wait and are sent later. If one arrives twice, it is handled once.
 
@@ -39,7 +39,7 @@ To see a complete purchase, leave the stack running and use a second terminal:
 ./scripts/smoke-test.sh
 ```
 
-It creates a product as the admin, checks that nobody else can, registers two customers, buys twice, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It changes a price while the product is in a basket and checks that the basket keeps the old one. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back.
+It creates a product as the admin, checks that nobody else can, registers two customers, buys twice, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It changes a price while the product is in a basket and checks that the basket keeps the old one, also after taking fewer. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back.
 
 ### With Terraform
 
@@ -114,7 +114,8 @@ The reasons behind the design are in the [architecture decision record](docs/adr
 | `POST` | `/api/Account/login` | `email`, `password` |
 | `POST` | `/api/Account/logout` | none |
 | `POST` | `/api/Basket` | none |
-| `PUT` | `/api/Basket` | `basketId`, `productId`, `quantity` |
+| `PUT` | `/api/Basket` | `basketId`, `productId`, `quantity` to add |
+| `PUT` | `/api/Basket/{basketId}/items/{productId}` | `quantity`, the new number |
 | `DELETE` | `/api/Basket` | `basketId`, `productId` |
 | `GET` | `/api/Basket/get-basket-total-price` | `basketId` |
 | `GET` | `/api/Basket/get-all-discounted-prices` (admin only) | none |

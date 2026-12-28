@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Buys through the running Docker stack and checks sign-in, the admin, prices, price changes, stock, orders, errors, simultaneous requests and events.
+# Buys through the running Docker stack and checks sign-in, the admin, prices, price changes, quantities, stock, orders, errors, simultaneous requests and events.
 # It stops RabbitMQ for a moment to check that no event is lost.
 # Start the stack first: docker compose up --build -d
 # If you changed the admin's password, set ADMIN_PASSWORD here too.
@@ -139,17 +139,21 @@ expect_post_status "status for missing price" /api/Product '{"picture":"p","titl
 who=shopper
 expect_event "event was consumed" 15
 
-# A reserved item keeps its price and can be bought after the product goes off sale.
+# A reserved item keeps its price and can be bought after the product goes off sale. Only taking more of it is refused then.
 who=admin
 changed=$(new_id /api/Product "{\"picture\":\"p\",\"title\":\"changed-$tag\",\"description\":\"d\",\"price\":10,\"stock\":1}")
 send POST "/api/Product/$changed/change-stock" '{"change":4}'
 who=racer
 held=$(new_id /api/Basket '')
-send PUT /api/Basket "{\"basketId\":\"$held\",\"productId\":\"$changed\",\"quantity\":2}"
+send PUT /api/Basket "{\"basketId\":\"$held\",\"productId\":\"$changed\",\"quantity\":3}"
 who=admin
 send PUT "/api/Product/$changed" "{\"picture\":\"p\",\"title\":\"changed-$tag\",\"description\":\"d\",\"price\":15}"
 send PUT "/api/Product/$changed/on-sale" '{"isOnSale":false}'
 who=racer
+quantity_status() { status -X PUT -H 'Content-Type: application/json' -d "{\"quantity\":$1}" "$base/api/Basket/$held/items/$changed"; }
+expect "status for taking more of an item that went off sale" "$(quantity_status 4)" 400
+expect "status for taking fewer of it" "$(quantity_status 2)" 200
+expect "stock after taking fewer" "$(query "SELECT Stock FROM Products WHERE Id='$changed'")" 3
 held_total() { call "$base/api/Basket/get-basket-total-price?basketId=$held"; }
 expect "total of a reserved item after a price change" "$(held_total)" 20
 expect_post_status "status for a checkout with another total" /checkout "{\"basketId\":\"$held\",\"expectedTotal\":30}" 400
