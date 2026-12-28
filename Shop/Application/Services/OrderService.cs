@@ -39,4 +39,9 @@ public class OrderService(IOrderRepository orderRepository, ICustomerRepository 
 
         return await orderRepository.GetByCustomerIdAsync(customerId);
     }
+
+    public Task<decimal> GetDiscountTotalAsync()
+    {
+        return orderRepository.GetDiscountTotalAsync();
+    }
 }

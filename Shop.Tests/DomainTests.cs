@@ -62,7 +62,6 @@ public class DomainTests
 
         basket.ApplyDiscount(new Discount(0.05m, "5% off", basket.CustomerId));
 
-        basket.TotalDiscountPrice.Value.Should().Be(10m);
         basket.TotalPrice.Value.Should().Be(190m);
     }
 

@@ -15,6 +15,7 @@ public class PriceChangeTests
     private readonly ShopDbContext _db;
     private readonly BasketService _baskets;
     private readonly CheckoutService _checkout;
+    private readonly OrderService _orders;
     private readonly Guid _customer;
 
     public PriceChangeTests()
@@ -26,7 +27,8 @@ public class PriceChangeTests
         var discounts = new DiscountRepository(_db);
         _baskets = new BasketService(new BasketRepository(_db), new ProductService(new ProductRepository(_db)), discounts,
             new DiscountService(discounts), customers);
-        _checkout = new CheckoutService(_baskets, new OrderService(new OrderRepository(_db), customers));
+        _orders = new OrderService(new OrderRepository(_db), customers);
+        _checkout = new CheckoutService(_baskets, _orders);
 
         var customer = new Customer("Test");
         _db.Add(customer);
@@ -92,7 +94,7 @@ public class PriceChangeTests
 
         await SetPriceAsync(lamp, 1000m);
 
-        _baskets.GetAllDiscountPrices().Should().Be(5m);
+        (await _orders.GetDiscountTotalAsync()).Should().Be(5m);
     }
 
     [Fact]

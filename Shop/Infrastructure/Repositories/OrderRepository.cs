@@ -26,4 +26,11 @@ public class OrderRepository(ShopDbContext dbContext) : IOrderRepository
             .ThenBy(o => o.Id)
             .ToListAsync();
     }
+
+    public Task<decimal> GetDiscountTotalAsync()
+    {
+        return dbContext.Orders
+            .Select(o => o.Items.Sum(i => i.UnitPrice.Value * i.Quantity) - o.TotalPrice.Value)
+            .SumAsync();
+    }
 }

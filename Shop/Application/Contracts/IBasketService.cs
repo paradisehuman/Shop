@@ -27,5 +27,4 @@ public interface IBasketService
     /// <summary>The basket the customer is filling, on whichever device they started it. Null if there is none.</summary>
     Basket? GetOpenBasket(Guid customerId);
     decimal GetBasketTotalPrice(Guid basketId, Guid customerId);
-    decimal GetAllDiscountPrices();
 }

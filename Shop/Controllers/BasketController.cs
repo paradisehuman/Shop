@@ -46,8 +46,8 @@ public class BasketController(IBasketService basketService) : ControllerBase
     
     [Authorize(Roles = Roles.Admin)]
     [HttpGet("get-all-discounted-prices")]
-    public ActionResult<decimal> GetAllDiscountPrices()
+    public async Task<ActionResult<decimal>> GetAllDiscountPrices([FromServices] IOrderService orderService)
     {
-        return Ok(basketService.GetAllDiscountPrices());
+        return Ok(await orderService.GetDiscountTotalAsync());
     }
 }

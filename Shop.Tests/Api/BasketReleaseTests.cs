@@ -93,15 +93,4 @@ public class BasketReleaseTests(ShopApiFactory factory) : ApiTestBase(factory)
 
     private Task<bool> IsCompletedAsync(Guid basket) =>
         Factory.QueryAsync(db => db.Baskets.AnyAsync(b => b.Id == basket && b.Status == BasketStatus.Completed));
-
-    private static async Task WaitUntilAsync(Func<Task<bool>> condition)
-    {
-        for (var i = 0; i < 100; i++)
-        {
-            if (await condition()) return;
-            await Task.Delay(200);
-        }
-
-        throw new TimeoutException("The background job did not release the basket.");
-    }
 }

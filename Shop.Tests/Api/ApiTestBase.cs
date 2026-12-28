@@ -75,6 +75,18 @@ public abstract class ApiTestBase(ShopApiFactory factory)
     protected Task<int> StockAsync(Guid product) =>
         Factory.QueryAsync(db => db.Products.Where(p => p.Id == product).Select(p => p.Stock.Quantity).SingleAsync());
 
+    /// <summary>Waits for a background job.</summary>
+    protected static async Task WaitUntilAsync(Func<Task<bool>> condition)
+    {
+        for (var i = 0; i < 100; i++)
+        {
+            if (await condition()) return;
+            await Task.Delay(200);
+        }
+
+        throw new TimeoutException("The background job did not finish in time.");
+    }
+
     protected static async Task ExpectErrorAsync(HttpResponseMessage response, int status, string detail)
     {
         ((int)response.StatusCode).Should().Be(status);

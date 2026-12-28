@@ -33,6 +33,7 @@ public class ShopApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("ConnectionStrings:DefaultConnection", database.ConnectionString);
         builder.UseSetting("Database:MigrateOnStartup", "true");
         builder.UseSetting("BasketReservation:CheckInterval", "00:00:01");
+        builder.UseSetting("Cleanup:Interval", "00:00:01");
         builder.UseSetting("Admin:Email", AdminEmail);
         builder.UseSetting("Admin:Password", AdminPassword);
         builder.UseSetting("RabbitMqOptions:Host", _rabbitMq.Hostname);

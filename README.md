@@ -8,7 +8,7 @@ Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design, 
 - **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock. Two customers can't both get the last item.
 - **Customers** register with an email and password. They reach only their own baskets, orders and discounts.
 - **The admin** adds, edits and restocks products, takes them off sale, and sees the total of all discounts.
-- **Baskets** belong to a customer and are locked once purchased. After 30 minutes without changes, a basket's stock goes back on sale. Its items stay, and checkout reserves them again if there is enough stock. A basket holds the price of an item for as long as it holds the stock, so a price change never surprises a customer who is shopping. Taking fewer keeps that price, and adding more moves the whole item to today's price.
+- **Baskets** belong to a customer and are locked once purchased. After 30 minutes without changes, a basket's stock goes back on sale. Its items stay, and checkout reserves them again if there is enough stock. A basket holds the price of an item for as long as it holds the stock, so a price change never surprises a customer who is shopping. Taking fewer keeps that price, and adding more moves the whole item to today's price. A basket is deleted 90 days after its last change; orders stay.
 - **Checkout** completes the basket, saves an order and gives the customer 5% off their next purchase. Each discount works once.
 - **Domain events**, such as `BasketCompletedEvent`, are saved with the change that caused them, then sent to RabbitMQ and handled by Rebus consumers. If RabbitMQ is down, they wait and are sent later. If one arrives twice, it is handled once.
 
@@ -31,7 +31,7 @@ This starts the UI, the API, SQL Server and RabbitMQ, and creates the database. 
 
 The shop is empty at first. Sign in as the admin, with `admin@example.com` and `AdminPass@word`, and the UI offers to add sample products. The admin's "Manage" page adds, edits and restocks products and takes them off sale. To choose another password, set `ADMIN_PASSWORD` before the first start. The API uses it only when it creates the admin.
 
-If a port is taken, set `WEB_PORT`, `SHOP_PORT` or `RABBITMQ_UI_PORT`. How long a basket keeps its stock, and how often the app checks, are set under `BasketReservation` in [`appsettings.json`](Shop/appsettings.json). The passwords are defaults for local development only. `docker compose down` stops everything, and adding `-v` also deletes the database.
+If a port is taken, set `WEB_PORT`, `SHOP_PORT` or `RABBITMQ_UI_PORT`. How long a basket keeps its stock, and how often the app checks, are set under `BasketReservation` in [`appsettings.json`](Shop/appsettings.json). When old baskets are deleted is set there under `Cleanup`. The passwords are defaults for local development only. `docker compose down` stops everything, and adding `-v` also deletes the database.
 
 To see a complete purchase, leave the stack running and use a second terminal:
 
@@ -192,7 +192,7 @@ dotnet test
 
 - **Unit tests** cover the domain rules for prices, stock, baskets and discounts.
 - **Integration tests** run the services and repositories together on EF Core's in-memory database, including the discount on a second purchase.
-- **API tests** start the real app and call its endpoints, with SQL Server and RabbitMQ in temporary containers ([Testcontainers](https://dotnet.testcontainers.org/)). They cover purchases, GraphQL queries, error responses, simultaneous requests and events.
+- **API tests** start the real app and call its endpoints, with SQL Server and RabbitMQ in temporary containers ([Testcontainers](https://dotnet.testcontainers.org/)). They cover purchases, GraphQL queries, error responses, simultaneous requests, events and the background jobs.
 - **UI tests** (`npm test` in `web`) go through the screens with a stand-in for the API.
 - **The smoke test** (`scripts/smoke-test.sh`) is run separately, against the Docker Compose stack.
 
@@ -202,11 +202,9 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 
 ## Current limitations
 
-- Abandoned baskets give their stock back, but the baskets themselves are never deleted.
 - Pictures can't be uploaded. A product has the address of its picture.
 - The shop can't send email, so emails are not confirmed and a forgotten password can't be reset.
 - Event consumers only log what they receive.
-- The inbox keeps one row per handled event, and nothing deletes old rows yet.
 
 ## Tech stack
 

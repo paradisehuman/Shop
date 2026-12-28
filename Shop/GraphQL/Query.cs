@@ -39,10 +39,10 @@ public class Query
     }
 
     [GraphQLDescription("For the admin: the total of all discounts so far.")]
-    public decimal? GetDiscountTotal(ClaimsPrincipal user, IBasketService basketService)
+    public async Task<decimal?> GetDiscountTotalAsync(ClaimsPrincipal user, IOrderService orderService)
     {
         user.RequireAdmin();
-        return basketService.GetAllDiscountPrices();
+        return await orderService.GetDiscountTotalAsync();
     }
 
     [GraphQLDescription("The signed-in customer, or null.")]

@@ -39,21 +39,6 @@ public class Basket : IAggregateRoot, IHasDomainEvents
         }
     }
 
-    public Price TotalDiscountPrice
-    {
-        get
-        {
-            if (Discount == null) return new Price(0);
-
-            var total = Items.Aggregate(new Price(0),
-                (sum, item) => sum.Add(item.UnitPrice.Multiply(item.Quantity)));
-
-            var discountAmount = total.Multiply(Discount.Value);
-
-            return discountAmount;
-        }
-    }
-
     // Used by EF Core, so loading a basket does not raise BasketCreatedEvent again.
     private Basket()
     {

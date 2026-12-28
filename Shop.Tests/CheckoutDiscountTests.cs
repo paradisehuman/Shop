@@ -43,9 +43,15 @@ public class CheckoutDiscountTests
 
         first.TotalPrice.Value.Should().Be(100m);
         second.TotalPrice.Value.Should().Be(190m);
-        _baskets.GetAllDiscountPrices().Should().Be(10m);
+        (await _orders.GetDiscountTotalAsync()).Should().Be(10m);
         (await _db.Discounts.CountAsync(d => d.Status == DiscountStatus.Used)).Should().Be(1);
         (await _db.Discounts.CountAsync(d => d.Status == DiscountStatus.Active)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task DiscountTotal_Should_BeZero_When_NothingWasBought()
+    {
+        (await _orders.GetDiscountTotalAsync()).Should().Be(0m);
     }
 
     [Fact]

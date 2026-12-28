@@ -98,6 +98,20 @@ public class BasketReservationTests
     }
 
     [Fact]
+    public async Task RemovedItem_Should_LeaveNoRowBehind()
+    {
+        var lamp = await CreateProductAsync("Lamp", 10);
+        var mug = await CreateProductAsync("Mug", 10);
+        var basket = await CreateBasketAsync((lamp, 1), (mug, 1));
+
+        await _baskets.RemoveItemFromBasketAsync(basket, _customer, lamp);
+
+        _db.ChangeTracker.Clear();
+        (await _db.Set<BasketItem>().Include(i => i.Product).ToListAsync())
+            .Should().ContainSingle().Which.Product.Id.Should().Be(mug);
+    }
+
+    [Fact]
     public async Task Changes_Should_RestartTheClock()
     {
         var product = await CreateProductAsync("Lamp", 10);
