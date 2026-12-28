@@ -30,6 +30,20 @@ public class BasketReleaseTests(ShopApiFactory factory) : ApiTestBase(factory)
         (await StockAsync(product)).Should().Be(2);
     }
 
+    /// <summary>
+    /// EF Core turns this on when it creates the shop's database. Without it, a checkout that reads a basket while its
+    /// stock is released can end in a deadlock.
+    /// </summary>
+    [Fact]
+    public async Task Database_Should_LetReadsGoAheadOfWrites()
+    {
+        var isOn = await Factory.QueryAsync(db => db.Database
+            .SqlQuery<bool>($"SELECT is_read_committed_snapshot_on AS Value FROM sys.databases WHERE name = DB_NAME()")
+            .SingleAsync());
+
+        isOn.Should().BeTrue();
+    }
+
     [Fact]
     public async Task ReleaseDuringCheckout_Should_KeepTheStockRight()
     {

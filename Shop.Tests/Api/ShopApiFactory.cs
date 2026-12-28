@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.DependencyInjection;
 using Shop.Infrastructure.DataAccess;
 using Testcontainers.MsSql;
@@ -20,7 +21,10 @@ public class ShopApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseSetting("ConnectionStrings:DefaultConnection", _sqlServer.GetConnectionString());
+        // The container's own connection string uses the master database. EF Core creates this one, with the same settings
+        // as the shop's real database.
+        var database = new SqlConnectionStringBuilder(_sqlServer.GetConnectionString()) { InitialCatalog = "ShopDb" };
+        builder.UseSetting("ConnectionStrings:DefaultConnection", database.ConnectionString);
         builder.UseSetting("Database:MigrateOnStartup", "true");
         builder.UseSetting("BasketReservation:CheckInterval", "00:00:01");
         builder.UseSetting("RabbitMqOptions:Host", _rabbitMq.Hostname);
