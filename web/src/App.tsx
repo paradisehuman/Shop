@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation } from 'react-router'
 import { BasketPage } from './pages/BasketPage'
 import { CheckoutPage } from './pages/CheckoutPage'
+import { ManagePage } from './pages/ManagePage'
 import { OrdersPage } from './pages/OrdersPage'
 import { ProductsPage } from './pages/ProductsPage'
 import { SignInPage } from './pages/SignInPage'
@@ -26,6 +27,9 @@ export function App() {
               <Route path="/basket" element={<BasketPage />} />
               <Route path="/checkout" element={<CheckoutPage />} />
               <Route path="/orders" element={<OrdersPage />} />
+              <Route element={<AdminOnly />}>
+                <Route path="/manage" element={<ManagePage />} />
+              </Route>
             </Route>
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
@@ -41,6 +45,20 @@ function SignedInOnly() {
 
   if (me === undefined) return error ? <LoadError error={error} onRetry={refetch} /> : <Loading />
   return me ? <Outlet /> : <Navigate to="/sign-in" replace state={{ from: pathname }} />
+}
+
+/** Goes inside SignedInOnly. The API checks the admin again. This only explains it. */
+function AdminOnly() {
+  const { data: me } = useMe()
+  if (me?.isAdmin) return <Outlet />
+  return (
+    <>
+      <title>Only for the admin · Shop</title>
+      <h1>Only for the admin</h1>
+      <p>Only an admin can open this page.</p>
+      <Link to="/">See the products</Link>
+    </>
+  )
 }
 
 function Header() {
@@ -62,6 +80,7 @@ function Header() {
           Basket{count > 0 && <span className="count" aria-label={`, ${count} in it`}>{count}</span>}
         </NavLink>
         <NavLink to="/orders">Orders</NavLink>
+        {me?.isAdmin && <NavLink to="/manage">Manage</NavLink>}
         {me === null && <NavLink to="/sign-in">Sign in</NavLink>}
       </nav>
       {me && (

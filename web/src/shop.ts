@@ -23,6 +23,32 @@ const ProductsQuery = graphql(`
   }
 `)
 
+const AllProductsQuery = graphql(`
+  query AllProducts($after: String) {
+    allProducts(first: 50, after: $after) {
+      nodes {
+        id
+        title
+        description
+        picture
+        price
+        stock
+        isOnSale
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+`)
+
+const DiscountTotalQuery = graphql(`
+  query DiscountTotal {
+    discountTotal
+  }
+`)
+
 const MeQuery = graphql(`
   query Me {
     me {
@@ -132,6 +158,26 @@ export const useDiscount = () => useMine('discount', async () => (await query(Di
 
 export const useOrders = () => useMine('orders', async () => (await query(OrdersQuery, {})).orders ?? [])
 
+/** Every product, on sale or not. Only the admin can read them. */
+export function useAllProducts() {
+  const { data: me } = useMe()
+  return useInfiniteQuery({
+    queryKey: ['allProducts', me?.email],
+    queryFn: async ({ pageParam }) => {
+      const { allProducts } = await query(AllProductsQuery, { after: pageParam })
+      const next = allProducts?.pageInfo.hasNextPage ? allProducts.pageInfo.endCursor : null
+      return { products: allProducts?.nodes ?? [], next }
+    },
+    initialPageParam: null as string | null | undefined,
+    getNextPageParam: (page) => page.next,
+    enabled: !!me?.isAdmin,
+  })
+}
+
+/** The total of all discounts so far. Only the admin can read it. */
+export const useDiscountTotal = () =>
+  useMine('discountTotal', async () => (await query(DiscountTotalQuery, {})).discountTotal ?? 0)
+
 export type ChosenProduct = { id: string; title: string }
 
 type SignIn = {
@@ -196,6 +242,35 @@ export const useCheckout = () =>
 export const useAddSampleProducts = () =>
   useChange(async () => {
     for (const product of sampleProducts) await change('POST', '/api/Product', product)
+  })
+
+type ProductDetails = { title: string; description: string; picture: string; price: number }
+
+export type ManagedProduct = ProductDetails & { id: string; stock: number; isOnSale: boolean }
+
+export type ProductChange =
+  | { type: 'add'; product: ProductDetails & { stock: number } }
+  | { type: 'edit'; id: string; product: ProductDetails }
+  /** Adds to the stock, or takes away from it if the change is negative. */
+  | { type: 'stock'; id: string; title: string; change: number }
+  | { type: 'sale'; id: string; title: string; isOnSale: boolean }
+
+/** Everything the admin can do with a product. As one hook, it has one result to show at a time. */
+export const useChangeProduct = () =>
+  useChange(async (input: ProductChange) => {
+    switch (input.type) {
+      case 'add':
+        await change('POST', '/api/Product', input.product)
+        break
+      case 'edit':
+        await change('PUT', `/api/Product/${input.id}`, input.product)
+        break
+      case 'stock':
+        await change('POST', `/api/Product/${input.id}/change-stock`, { change: input.change })
+        break
+      case 'sale':
+        await change('PUT', `/api/Product/${input.id}/on-sale`, { isOnSale: input.isOnSale })
+    }
   })
 
 /** Changes run one at a time: two quick clicks must not start two baskets. */

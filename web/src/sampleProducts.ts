@@ -1,4 +1,4 @@
-/** Offered when the shop is empty, because there is no screen for creating products. */
+/** Offered to the admin when the shop has no products at all. */
 export const sampleProducts = [
   { title: 'Desk lamp', description: 'A warm light with an arm that stays put.', picture: '/products/lamp.svg', price: 48, stock: 8 },
   { title: 'Field notebook', description: '96 dotted pages that lie flat.', picture: '/products/notebook.svg', price: 12.5, stock: 40 },

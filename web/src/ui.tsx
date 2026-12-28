@@ -31,10 +31,11 @@ export function ChangeError({ error }: { error: Error | null }) {
 
 /** The picture is free text in the API, so it may not be an image. The product's initial takes its place then. */
 export function ProductPicture({ title, picture }: { title: string; picture: string }) {
-  const [failed, setFailed] = useState(false)
+  // The address that failed, because the admin can change it. A product without an address counts as failed.
+  const [failed, setFailed] = useState('')
   return (
     <span className="picture" aria-hidden="true">
-      {failed ? title.slice(0, 1) : <img src={picture} alt="" onError={() => setFailed(true)} />}
+      {picture === failed ? title.slice(0, 1) : <img src={picture} alt="" onError={() => setFailed(picture)} />}
     </span>
   )
 }

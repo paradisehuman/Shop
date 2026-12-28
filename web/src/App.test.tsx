@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { App } from './App'
@@ -44,7 +44,8 @@ class FakeApi {
         : []
 
     if (name === 'Products') {
-      return { data: { products: { nodes: this.products, pageInfo: { hasNextPage: false, endCursor: null } } } }
+      const nodes = this.products.filter((product) => product.isOnSale)
+      return { data: { products: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } }
     }
     if (name === 'Me') {
       const account = this.accounts.find((account) => account.email === this.signedIn)
@@ -52,6 +53,13 @@ class FakeApi {
     }
     if (!this.signedIn) {
       return { errors: [{ message: 'Please sign in first.', extensions: { code: 'NOT_SIGNED_IN' } }], data: {} }
+    }
+    if (name === 'AllProducts' || name === 'DiscountTotal') {
+      if (this.signedIn !== admin.email) {
+        return { errors: [{ message: 'Only an admin can do this.', extensions: { code: 'NOT_ALLOWED' } }], data: {} }
+      }
+      if (name === 'DiscountTotal') return { data: { discountTotal: 12.5 } }
+      return { data: { allProducts: { nodes: this.products, pageInfo: { hasNextPage: false, endCursor: null } } } }
     }
     if (name === 'OpenBasket' || name === 'OpenBasketId') {
       const open = Object.entries(this.baskets).find(([, b]) => b.owner === this.signedIn && b.status === 'ACTIVE')
@@ -70,6 +78,8 @@ class FakeApi {
 
   private change(request: string, body: Record<string, string>, params: URLSearchParams) {
     if (!this.signedIn && !/Account/.test(request)) return new Response(null, { status: 401 })
+    const [, id, action] = /api\/Product\/(\w+)(.*)$/.exec(request) ?? []
+    if (id) return this.changeProduct(this.products.find((product) => product.id === id)!, action, body)
     switch (request) {
       case 'POST /backend/api/Account/register':
         this.accounts.push(body as typeof sara)
@@ -125,7 +135,24 @@ class FakeApi {
         throw new Error(`Unexpected request: ${request}`)
     }
   }
+
+  private changeProduct(product: typeof lamp, action: string, body: object) {
+    if (this.signedIn !== admin.email) return new Response(null, { status: 403 })
+    if (action === '/change-stock') {
+      const { change } = body as { change: number }
+      if (product.stock + change < 0) {
+        return Response.json({ detail: `There are only ${product.stock} in stock.` }, { status: 400 })
+      }
+      product.stock += change
+    } else {
+      Object.assign(product, body)
+    }
+    return new Response()
+  }
 }
+
+/** The list item of a product on the "Manage" page. */
+const row = async (title: string) => within((await screen.findByRole('heading', { name: title })).closest('li')!)
 
 let api: FakeApi
 
@@ -138,6 +165,22 @@ function open(path: string) {
   window.history.pushState(null, '', path)
   render(<App />)
   return userEvent.setup()
+}
+
+/** Holds back the answer to a change until the returned function is called. */
+function holdBack(path: string) {
+  let answer = () => {}
+  const waiting = new Promise<void>((resolve) => (answer = resolve))
+  vi.stubGlobal('fetch', async (...request: Parameters<typeof api.fetch>) => {
+    if (request[0].endsWith(path)) await waiting
+    return api.fetch(...request)
+  })
+  return answer
+}
+
+function manage() {
+  api.signedIn = admin.email
+  return open('/manage')
 }
 
 const addButton = () => screen.findByRole('button', { name: 'Add Lamp to basket' })
@@ -394,8 +437,27 @@ test.each([null, sara.email])('an empty shop offers no sample products to %s', a
   api.signedIn = email
   open('/')
 
-  expect(await screen.findByText(/The shop has no products yet/)).toBeVisible()
+  expect(await screen.findByText(/No products are on sale right now/)).toBeVisible()
   await screen.findByRole(email ? 'button' : 'link', { name: email ? 'Sign out' : 'Sign in' })
+  expect(screen.queryByRole('button', { name: 'Add sample products' })).not.toBeInTheDocument()
+})
+
+test('an admin whose products are all off sale is led to them, not offered samples', async () => {
+  api.products[0].isOnSale = false
+  api.signedIn = admin.email
+  const user = open('/')
+
+  await user.click(await screen.findByRole('link', { name: 'Manage products' }))
+
+  expect((await row('Lamp')).getByText('Off sale')).toBeVisible()
+})
+
+test('a shop whose products are all off sale does not offer the samples', async () => {
+  api.products[0].isOnSale = false
+  api.signedIn = admin.email
+  open('/')
+
+  expect(await screen.findByText('No products are on sale right now.')).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Add sample products' })).not.toBeInTheDocument()
 })
 
@@ -420,4 +482,217 @@ test('an API that is down can be tried again', async () => {
   await user.click(screen.getByRole('button', { name: 'Try again' }))
 
   expect(await addButton()).toBeEnabled()
+})
+
+test('only the admin sees the way to the Manage page', async () => {
+  api.signedIn = admin.email
+  const user = open('/')
+  await user.click(await screen.findByRole('link', { name: 'Manage' }))
+  expect(await screen.findByRole('heading', { name: 'Manage products' })).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Sign out' }))
+
+  await screen.findByRole('link', { name: 'Sign in' })
+  expect(screen.queryByRole('link', { name: 'Manage' })).not.toBeInTheDocument()
+})
+
+test('a customer who opens the Manage page is told that it is for the admin', async () => {
+  open('/manage')
+
+  expect(await screen.findByText('Only an admin can open this page.')).toBeVisible()
+  expect(screen.queryByRole('link', { name: 'Manage' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add product' })).not.toBeInTheDocument()
+})
+
+test('an admin who has to sign in first gets to the Manage page afterwards', async () => {
+  api.signedIn = null
+  const user = open('/manage')
+  await screen.findByRole('heading', { name: 'Sign in' })
+
+  await signIn(user, admin)
+
+  expect(await screen.findByRole('heading', { name: 'Manage products' })).toBeVisible()
+})
+
+test('the Manage page lists every product and the discounts so far', async () => {
+  api.products.push({ ...lamp, id: 'fern', title: 'Fern', price: 19.9, stock: 0, isOnSale: false })
+  manage()
+
+  const fern = await row('Fern')
+  expect(fern.getByText('$19.90')).toBeVisible()
+  expect(fern.getByText('0 in stock')).toBeVisible()
+  expect(fern.getByText('Off sale')).toBeVisible()
+  expect((await row('Lamp')).queryByText('Off sale')).not.toBeInTheDocument()
+  expect(await screen.findByText('$12.50')).toBeVisible()
+})
+
+test('the Manage page of an empty shop has no list', async () => {
+  api.products = []
+  manage()
+
+  expect(await screen.findByText('The shop has no products yet.')).toBeVisible()
+  expect(screen.queryByRole('list')).not.toBeInTheDocument()
+})
+
+test('an admin adds a product', async () => {
+  const user = manage()
+  await user.click(await screen.findByRole('button', { name: 'Add product' }))
+  const form = within(screen.getByRole('dialog', { name: 'Add product' }))
+  await user.type(form.getByLabelText('Title'), 'Fern')
+  await user.type(form.getByLabelText('Description'), 'Likes shade')
+  await user.type(form.getByLabelText('Picture address'), '/products/fern.svg')
+  await user.type(form.getByLabelText('Price'), '19.90')
+  await user.type(form.getByLabelText('Stock'), '12')
+  await user.click(form.getByRole('button', { name: 'Save' }))
+
+  expect(await screen.findByText('Fern is added.')).toBeVisible()
+  expect((await row('Fern')).getByText('12 in stock')).toBeVisible()
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(api.products[1]).toMatchObject({
+    title: 'Fern',
+    description: 'Likes shade',
+    picture: '/products/fern.svg',
+    price: 19.9,
+    stock: 12,
+  })
+})
+
+test('an admin edits a product, starting from what it has now', async () => {
+  const user = manage()
+  await user.click((await row('Lamp')).getByRole('button', { name: 'Edit Lamp' }))
+  const form = within(screen.getByRole('dialog', { name: 'Edit Lamp' }))
+  expect(form.getByLabelText('Description')).toHaveValue('Bright')
+  expect(form.getByLabelText('Picture address')).toHaveValue('lamp.svg')
+  // The stock is changed by an amount, because customers may be buying.
+  expect(form.queryByLabelText('Stock')).not.toBeInTheDocument()
+
+  await user.clear(form.getByLabelText('Price'))
+  await user.type(form.getByLabelText('Price'), '120.5')
+  const answer = holdBack('/api/Product/lamp')
+  await user.click(form.getByRole('button', { name: 'Save' }))
+  expect(await form.findByRole('button', { name: 'Saving…' })).toBeDisabled()
+  answer()
+
+  expect(await screen.findByText('Lamp is saved.')).toBeVisible()
+  expect((await row('Lamp')).getByText('$120.50')).toBeVisible()
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(screen.getByRole('button', { name: 'Edit Lamp' })).toHaveFocus()
+  expect(api.products[0]).toEqual({ ...lamp, price: 120.5 })
+})
+
+test('a failed save keeps what was typed, and its error does not come back', async () => {
+  const user = manage()
+  await user.click((await row('Lamp')).getByRole('button', { name: 'Edit Lamp' }))
+  const title = screen.getByLabelText('Title')
+  await user.clear(title)
+  await user.type(title, 'Desk lamp')
+  api.failNext = { status: 409, detail: 'Someone else changed this.' }
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+
+  expect(await within(screen.getByRole('dialog')).findByRole('alert')).toHaveTextContent('Someone else changed this.')
+  expect(title).toHaveValue('Desk lamp')
+
+  await user.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(api.products[0].title).toBe('Lamp')
+  await user.click((await row('Lamp')).getByRole('button', { name: 'Edit Lamp' }))
+  expect(screen.getByLabelText('Title')).toHaveValue('Lamp')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('a reload that fails leaves the open form alone', async () => {
+  const user = manage()
+  await user.click((await row('Lamp')).getByRole('button', { name: 'Edit Lamp' }))
+  await user.type(screen.getByLabelText('Title'), ' XL')
+
+  api.down = true
+  fireEvent(window, new Event('visibilitychange')) // coming back to the tab reloads the data
+
+  expect(await screen.findByText(/The shop is not answering/)).toBeInTheDocument()
+  expect(screen.getByLabelText('Title')).toHaveValue('Lamp XL')
+})
+
+test('a picture that did not load is tried again after its address changes', async () => {
+  const user = manage()
+  const lampRow = await row('Lamp')
+  const picture = () => screen.getByRole('heading', { name: 'Lamp' }).closest('li')!.querySelector('img')
+  fireEvent.error(picture()!)
+  expect(picture()).toBeNull()
+
+  await user.click(lampRow.getByRole('button', { name: 'Edit Lamp' }))
+  await user.clear(screen.getByLabelText('Picture address'))
+  await user.type(screen.getByLabelText('Picture address'), 'better.svg')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+
+  await screen.findByText('Lamp is saved.')
+  expect(picture()).toHaveAttribute('src', 'better.svg')
+})
+
+test('a product without a picture shows the first letter of its title', async () => {
+  api.products[0].picture = ''
+  manage()
+
+  const item = (await screen.findByRole('heading', { name: 'Lamp' })).closest('li')!
+  expect(item.querySelector('.picture')).toHaveTextContent('L')
+  expect(item.querySelector('img')).toBeNull()
+})
+
+test('an admin adds to the stock and removes from it, but not below zero', async () => {
+  const user = manage()
+  const lampRow = await row('Lamp')
+  const amount = lampRow.getByLabelText('How many to add to or remove from the stock of Lamp')
+
+  await user.type(amount, '10')
+  await user.click(lampRow.getByRole('button', { name: 'Add stock for Lamp' }))
+  expect(await lampRow.findByText('12 in stock')).toBeVisible()
+  expect(amount).toHaveValue(null)
+
+  await user.type(amount, '13')
+  await user.click(lampRow.getByRole('button', { name: 'Remove stock for Lamp' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('There are only 12 in stock.')
+  expect(amount).toHaveValue(13)
+
+  await user.clear(amount)
+  await user.type(amount, '5')
+  await user.click(lampRow.getByRole('button', { name: 'Remove stock for Lamp' }))
+  expect(await lampRow.findByText('7 in stock')).toBeVisible()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
+test('an amount typed while the last one is being saved is kept', async () => {
+  const user = manage()
+  const lampRow = await row('Lamp')
+  await user.click(lampRow.getByRole('button', { name: 'Take Lamp off sale' }))
+  await screen.findByText('Lamp is off sale.')
+  const amount = lampRow.getByLabelText('How many to add to or remove from the stock of Lamp')
+  const answer = holdBack('/change-stock')
+
+  await user.type(amount, '10')
+  await user.click(lampRow.getByRole('button', { name: 'Add stock for Lamp' }))
+  // The message of the change before must not show up again.
+  expect(screen.queryByText('Lamp is off sale.')).not.toBeInTheDocument()
+  await user.clear(amount)
+  await user.type(amount, '3')
+  answer()
+
+  expect(await screen.findByText('10 added to the stock of Lamp.')).toBeVisible()
+  expect(amount).toHaveValue(3)
+})
+
+test('an admin takes a product off sale and puts it back', async () => {
+  api.products.push({ ...lamp, id: 'fern', title: 'Fern' })
+  const user = manage()
+  await user.click((await row('Lamp')).getByRole('button', { name: 'Take Lamp off sale' }))
+  expect(await (await row('Lamp')).findByText('Off sale')).toBeVisible()
+
+  await user.click(screen.getByRole('link', { name: 'Products' }))
+  await screen.findByRole('heading', { name: 'Fern' })
+  await waitFor(() => expect(screen.queryByRole('heading', { name: 'Lamp' })).not.toBeInTheDocument())
+
+  await user.click(screen.getByRole('link', { name: 'Manage' }))
+  await user.click((await row('Lamp')).getByRole('button', { name: 'Put Lamp back on sale' }))
+  await waitFor(() => expect(screen.queryByText('Off sale')).not.toBeInTheDocument())
+  await user.click(screen.getByRole('link', { name: 'Products' }))
+  expect(await screen.findByRole('heading', { name: 'Lamp' })).toBeVisible()
 })
