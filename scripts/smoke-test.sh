@@ -251,6 +251,17 @@ sleep 3 # let the consumers finish
 handled=$(api_logs | grep -cF "Basket $basket for customer $customer has been completed")
 expect "times the event was handled after arriving twice" "$handled" 1
 
+# The customer confirmed their email before this purchase. The page with the orders shows the same short number.
+order=$(query "SELECT TOP 1 LOWER(LEFT(CONVERT(varchar(36), Id), 8)) FROM Orders WHERE CustomerId='$customer' ORDER BY CreatedAt DESC")
+order_email="query=to:shopper-$tag@example.com%20subject:$order"
+for _ in $(seq 30); do
+  emails=$(curl -s -m 10 "$mail/api/v1/search?$order_email" | grep -oE '"messages_count":[0-9]+' | cut -d: -f2 || true)
+  [ "${emails:-0}" != 0 ] && break
+  sleep 1
+done
+expect "emails about an order whose event arrived twice" "$emails" 1
+expect "total in that email" "$(curl -s -m 10 "$mail/view/latest.txt?$order_email" | grep -oE 'Total: .[0-9.]+')" 'Total: $95.00'
+
 # From a made-up address, like the ones that nginx passes on, so that nobody else is refused afterwards.
 who=visitor
 address="203.0.113.$((RANDOM % 254 + 1))"

@@ -116,6 +116,7 @@ builder.Services.AddScoped<EmailSender>()
 
 builder.Services.AddScoped<IAccountService, AccountService>()
     .AddScoped<IAccountEmails, AccountEmails>()
+    .AddScoped<IOrderEmails, OrderEmails>()
     .AddScoped<ICustomerRepository, CustomerRepository>()
     .AddScoped<IProductService, ProductService>()
     .AddScoped<IProductRepository, ProductRepository>()

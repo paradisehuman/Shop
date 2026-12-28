@@ -81,6 +81,7 @@ ASP.NET Core Identity, in `Infrastructure/Identity`. An `Account` belongs to one
 
 An email is a row in `Emails`, saved with the change it belongs to. `EmailBackgroundService` runs `EmailSender`, which sends it and deletes the row. Never send one directly from a request or a consumer: the email server may be down.
 
+- `OrderEmails` writes one for every order, and only to a confirmed address. It must show the same number, items, discount and total as the page with the orders.
 - `AccountEmails` writes the emails with links. `TakeTurnAsync` allows one of each kind every five minutes, also for requests at the same time. Only it may change `ConfirmationWrittenAt` and `PasswordResetWrittenAt`, and `SaveChanges` ignores them, because Identity always saves the whole account.
 - Links use `Email:ShopUrl`, never the host of the request, and carry their token after a `#`, which no server sees.
 - Emails to an unconfirmed address must not contain anything that a visitor typed, such as the first name, and nothing private.
@@ -105,7 +106,7 @@ A background service must end without an error when the app stops, whatever exce
 Pitfalls:
 
 - Events carry whole entities as JSON, so entities must survive a System.Text.Json round trip. Properties with private setters that no constructor parameter covers need `[JsonInclude]`, or consumers silently read default values. `OutboxTests.Events_Should_KeepAllData_When_StoredAndReadBack` checks this for the basket and discount events; add new events there.
-- EF Core sets an entity's ID when it is added to the context, not in the constructor. An event that copies the ID when it is raised, like `BasketCreatedEvent`, needs the constructor to set it (see `Basket`).
+- EF Core sets an entity's ID when it is added to the context, not in the constructor. An event that copies the ID when it is raised, like `BasketCreatedEvent`, needs the constructor to set it (see `Basket` and `Order`).
 - The outbox stores the event's full type name and the inbox stores the consumer's class name. Renaming or moving an event makes waiting messages unreadable, and renaming a consumer makes it treat old events as new.
 
 ### Health and request limits

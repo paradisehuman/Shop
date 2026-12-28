@@ -6,7 +6,7 @@
 Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design, with a small React UI on top. It covers the path from product to purchase:
 
 - **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock. Two customers can't both get the last item.
-- **Customers** register with an email and password. They reach only their own baskets, orders and discounts. A link by email lets them choose a new password, and another one confirms their email. They can shop before that.
+- **Customers** register with an email and password. They reach only their own baskets, orders and discounts. A link by email lets them choose a new password, and another one confirms their email. They can shop before that. After it, they also get an email with the items, the prices and the total of every order.
 - **The admin** adds, edits and restocks products, takes them off sale, and sees the total of all discounts.
 - **Baskets** belong to a customer and are locked once purchased. After 30 minutes without changes, a basket's stock goes back on sale. Its items stay, and checkout reserves them again if there is enough stock. A basket holds the price of an item for as long as it holds the stock, so a price change never surprises a customer who is shopping. Taking fewer keeps that price, and adding more moves the whole item to today's price. A basket is deleted 90 days after its last change; orders stay.
 - **Checkout** completes the basket, saves an order and gives the customer 5% off their next purchase. Each discount works once.
@@ -41,7 +41,7 @@ To see a complete purchase, leave the stack running and use a second terminal:
 ./scripts/smoke-test.sh
 ```
 
-It creates a product as the admin, checks that nobody else can, registers two customers, buys twice, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It confirms an email and chooses a new password with the links from the emails. It changes a price while the product is in a basket and checks that the basket keeps the old one, also after taking fewer. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back. At the end, it checks that the monitoring dashboard shows a request.
+It creates a product as the admin, checks that nobody else can, registers two customers, buys twice, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It confirms an email and chooses a new password with the links from the emails. It changes a price while the product is in a basket and checks that the basket keeps the old one, also after taking fewer. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back, and that the customer gets one email about the order. At the end, it checks that the monitoring dashboard shows a request.
 
 ### With Terraform
 
@@ -122,7 +122,9 @@ nginx tells the API the address of a visitor. The API believes it because `ASPNE
 
 ### Email
 
-The shop saves each email in its database, and a background job sends it. If the email server is down, the emails wait and are sent later. After a day the job gives up, because the links in them work for one day. A customer gets at most one email of each kind every five minutes.
+The shop saves each email in its database, and a background job sends it. If the email server is down, the emails wait and are sent later. After a day the job gives up, because the links in them work for one day. A customer gets at most one email with a link of each kind every five minutes.
+
+Every order gets its own email, but only if the customer has confirmed their address. Otherwise, a typo would show the purchase to a stranger. Orders from before that get no email later.
 
 In both stacks, [Mailpit](https://mailpit.axllent.org) catches all emails and shows them on http://localhost:8025, so nothing reaches real people. It keeps them in memory only. To send real emails, change the settings under `Email`:
 
@@ -252,7 +254,7 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 ## Current limitations
 
 - Pictures can't be uploaded. A product has the address of its picture.
-- Customers get no email about their orders, and can't change their email address.
+- Customers can't change their email address.
 - Most event consumers only log what they receive.
 
 ## Tech stack

@@ -121,7 +121,9 @@ public class OutboxTests
         discount.MarkAsUsed();
         basket.CompletePurchase();
 
-        foreach (var domainEvent in basket.DomainEvents.Append(new DiscountCreatedEvent(discount)))
+        var order = new Order(basket.CustomerId, basket.Items, basket.TotalPrice);
+
+        foreach (var domainEvent in basket.DomainEvents.Append(new DiscountCreatedEvent(discount)).Concat(order.DomainEvents))
         {
             var stored = new OutboxMessage(domainEvent);
             var readBack = new OutboxMessage(stored.ReadEvent());
