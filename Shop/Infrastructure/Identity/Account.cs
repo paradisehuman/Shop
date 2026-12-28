@@ -10,4 +10,8 @@ public class Account : IdentityUser<Guid>
     public Customer Customer { get; set; } = null!;
     /// <summary>Admins manage the shop. Only <see cref="AdminSetup"/> creates them.</summary>
     public bool IsAdmin { get; set; }
+
+    /// <summary>When the last email of each kind was written. Only <see cref="AccountEmails"/> changes them.</summary>
+    public DateTimeOffset? ConfirmationWrittenAt { get; set; }
+    public DateTimeOffset? PasswordResetWrittenAt { get; set; }
 }

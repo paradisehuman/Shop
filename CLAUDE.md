@@ -12,7 +12,7 @@ dotnet test                                                     # everything; ne
 dotnet test --filter "FullyQualifiedName!~Shop.Tests.Api"       # only tests that don't need Docker
 dotnet test --filter "FullyQualifiedName~OutboxTests.FailedSave_Should_StoreNothing"   # a single test
 
-docker compose up --build            # UI on :3000, API on :8080 (/swagger), RabbitMQ UI on :15672, monitoring on :18888
+docker compose up --build            # UI on :3000, API on :8080 (/swagger), RabbitMQ UI on :15672, emails on :8025, monitoring on :18888
 ./scripts/smoke-test.sh              # end-to-end check; the compose stack must already be running
 
 dotnet ef migrations add <Name> --project Shop                  # goes to Infrastructure/DataAccess/Migrations
@@ -73,9 +73,21 @@ ASP.NET Core Identity, in `Infrastructure/Identity`. An `Account` belongs to one
 - The customer's ID comes only from `User.GetCustomerId()`, which reads the sign-in cookie. Never take it from a request.
 - Services get that ID and throw `NotFoundException` for someone else's basket or order, with the same message as for an unknown one.
 - Controllers for customers' own data need `[Authorize]`. GraphQL has no such attribute: a field that calls `GetCustomerId()` gives the error `NOT_SIGNED_IN` by itself, and one for the admin calls `RequireAdmin()`.
-- `[Authorize(Roles = Roles.Admin)]` is for managing the shop. `AdminSetup` creates the admin at startup from `Admin:Email` and `Admin:Password`, which only `compose.yaml` and `infra` set. Never make an admin of an existing account: emails are not confirmed.
+- `[Authorize(Roles = Roles.Admin)]` is for managing the shop. `AdminSetup` creates the admin at startup from `Admin:Email` and `Admin:Password`, which only `compose.yaml` and `infra` set. Never make an admin of an existing account: anyone can register an email that isn't theirs.
 - `AccountService.RegisterAsync` saves the account, the customer and its events in the one save inside `UserManager.CreateAsync`.
 - `ShopDbContext` also stores the keys that protect the cookie. Without them, every new API container would sign everyone out.
+
+### Email
+
+An email is a row in `Emails`, saved with the change it belongs to. `EmailBackgroundService` runs `EmailSender`, which sends it and deletes the row. Never send one directly from a request or a consumer: the email server may be down.
+
+- `AccountEmails` writes the emails with links. `TakeTurnAsync` allows one of each kind every five minutes, also for requests at the same time. Only it may change `ConfirmationWrittenAt` and `PasswordResetWrittenAt`, and `SaveChanges` ignores them, because Identity always saves the whole account.
+- Links use `Email:ShopUrl`, never the host of the request, and carry their token after a `#`, which no server sees.
+- Emails to an unconfirmed address must not contain anything that a visitor typed, such as the first name, and nothing private.
+- Log neither addresses nor the answers of the email server, which repeat them.
+- `/forgot-password` must answer the same whether the account exists or not.
+- `EmailSender` moves `NextTryOn` before it sends. This keeps other copies of the API away, and is the wait if the server refuses the email.
+- A confirmed email is never needed for shopping. Check `Account.EmailConfirmed` before sending anything about a purchase.
 
 ### Domain events: outbox and inbox
 
@@ -98,8 +110,8 @@ Pitfalls:
 
 ### Health and request limits
 
-- `/health` returns 503 only for what the shop can't sell without. Trouble with events is `Degraded`, which is still 200. The `HEALTHCHECK` in `Shop/Dockerfile` reads it, and both stacks start the UI after it.
-- `RequestLimits` has the limits: `[EnableRateLimiting(RequestLimits.SignIns)]` for endpoints that hash a password, and one for all requests of a customer or address. `UseRateLimiter` must stay after `UseAuthentication`, or customers would be limited by address.
+- `/health` returns 503 only for what the shop can't sell without. Trouble with events or emails is `Degraded`, which is still 200. The `HEALTHCHECK` in `Shop/Dockerfile` reads it, and both stacks start the UI after it.
+- `RequestLimits` has the limits: `[EnableRateLimiting(RequestLimits.SignIns)]` for endpoints that hash a password or send an email to anyone, and one for all requests of a customer or address. `UseRateLimiter` must stay after `UseAuthentication`, or customers would be limited by address.
 - The address comes from nginx in `X-Forwarded-For`. `ASPNETCORE_FORWARDEDHEADERS_ENABLED` makes the API believe it and is set only in `compose.yaml` and `infra`.
 - `ShopApiFactory` sets limits that the tests can't reach. `RequestLimitTests` starts its own app with low ones.
 
@@ -136,6 +148,7 @@ Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain
 - The browser calls `/backend/...`, which Vite (development) and nginx (compose) forward to the API without the prefix. The prefix keeps the UI's `/checkout` page apart from the API's `/checkout`.
 - The admin's changes to products all go through `useChangeProduct`, so the "Manage" page has one result to show at a time.
 - Each `BasketLine` has its own `useChangeQuantity`, so that quick clicks add up and an error shows next to its item. It sends the new number, never a change.
+- Pages behind an emailed link read it with `useEmailedLink` and act only after a click, because some email programs open links by themselves.
 - `afterDiscount` in `money.ts` must round like the stored order total.
 - The colours are at the top of `styles.css`, each with a light and a dark value. `--accent` is only for things people can click.
 - A product's background comes from its title (`tileOf` in `tile.ts`) and has navy on top in dark mode too. Show products with `ProductPicture`, so that they look the same everywhere.
@@ -154,6 +167,6 @@ The kind of test decides the database:
 
 - Service and outbox tests use EF Core's in-memory provider, which has no transactions or row versions.
 - `InboxTests` uses in-memory SQLite because it needs real transactions.
-- `Shop.Tests/Api` runs the real app through `ShopApiFactory`, with SQL Server and RabbitMQ in Testcontainers. Test concurrency and event delivery here.
+- `Shop.Tests/Api` runs the real app through `ShopApiFactory`, with SQL Server, RabbitMQ and Mailpit in Testcontainers. `ReadEmailsAsync` reads what really arrived. Test concurrency and event delivery here.
 
 Assertions use AwesomeAssertions, and messaging uses Rebus. They replaced FluentAssertions and MassTransit for licensing reasons, so don't bring those back.

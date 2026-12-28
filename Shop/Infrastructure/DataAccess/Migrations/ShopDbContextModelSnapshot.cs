@@ -16,7 +16,7 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228134808_AddCleanup";
+    public override string LastMigrationId => "20261228160540_AddEmails";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -293,6 +293,41 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Products");
             });
 
+        modelBuilder.Entity("Shop.Infrastructure.Email.EmailMessage", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint");
+
+                SqlServerPropertyBuilderExtensions.UseIdentityColumn(id);
+
+                b.Property<string>("Body")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<DateTime>("CreatedOn")
+                    .HasColumnType("datetime2");
+
+                b.Property<DateTime>("NextTryOn")
+                    .HasColumnType("datetime2");
+
+                b.Property<string>("Subject")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<string>("To")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("nvarchar(256)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("NextTryOn");
+
+                b.ToTable("Emails");
+            });
+
         modelBuilder.Entity("Shop.Infrastructure.Identity.Account", b =>
             {
                 b.Property<Guid>("Id")
@@ -305,6 +340,9 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("ConcurrencyStamp")
                     .IsConcurrencyToken()
                     .HasColumnType("nvarchar(max)");
+
+                b.Property<DateTimeOffset?>("ConfirmationWrittenAt")
+                    .HasColumnType("datetimeoffset");
 
                 b.Property<Guid>("CustomerId")
                     .HasColumnType("uniqueidentifier");
@@ -335,6 +373,9 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("PasswordHash")
                     .HasColumnType("nvarchar(max)");
+
+                b.Property<DateTimeOffset?>("PasswordResetWrittenAt")
+                    .HasColumnType("datetimeoffset");
 
                 b.Property<string>("PhoneNumber")
                     .HasColumnType("nvarchar(max)");

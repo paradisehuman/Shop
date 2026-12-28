@@ -24,6 +24,9 @@ services:
       # Created when the API first starts. The password is a local development default only.
       Admin__Email: admin@example.com
       Admin__Password: "${ADMIN_PASSWORD:-AdminPass@word}"
+      # The shop works without it, and sends the emails later.
+      Email__Host: mail
+      Email__ShopUrl: "http://localhost:${WEB_PORT:-3000}" # for the links in emails
       # Reports to the dashboard below. The shop works without it.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
       OTEL_EXPORTER_OTLP_HEADERS: "x-otlp-api-key=${DASHBOARD_TOKEN:-local-dashboard}"
@@ -62,6 +65,15 @@ services:
       timeout: 10s
       retries: 20
       start_period: 10s
+
+  # Catches all emails and shows them, so nothing reaches real people. It keeps them in memory only.
+  mail:
+    image: axllent/mailpit:v1.35
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAIL_PORT:-8025}:8025"
+    environment:
+      MP_DISABLE_VERSION_CHECK: "true" # it would ask GitHub
 
   # Shows what the API reports. It keeps that in memory only.
   dashboard:

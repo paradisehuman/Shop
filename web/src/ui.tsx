@@ -30,6 +30,11 @@ export function ChangeError({ error }: { error: Error | null }) {
   )
 }
 
+/** For a page that opens from an email, when the program that opened it left out a part of the address. */
+export function IncompleteLink() {
+  return <p>This link is not complete. Please open it from the email again, or copy all of it.</p>
+}
+
 /** The picture is free text in the API, so it may not be an image. The product's initial takes its place then. */
 export function ProductPicture({ title, picture }: { title: string; picture: string }) {
   // The address that failed, because the admin can change it. A product without an address counts as failed.

@@ -17,7 +17,7 @@ public class RecoveryTests(ShopApiFactory factory) : ApiTestBase(factory)
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         (await response.Content.ReadAsStringAsync()).Should()
-            .Be("""{"status":"Healthy","checks":{"database":"Healthy","events":"Healthy"}}""");
+            .Be("""{"status":"Healthy","checks":{"database":"Healthy","events":"Healthy","email":"Healthy"}}""");
     }
 
     [Fact]
@@ -34,7 +34,7 @@ public class RecoveryTests(ShopApiFactory factory) : ApiTestBase(factory)
 
         response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
         (await response.Content.ReadAsStringAsync()).Should()
-            .Be("""{"status":"Unhealthy","checks":{"database":"Unhealthy","events":"Unhealthy"}}""");
+            .Be("""{"status":"Unhealthy","checks":{"database":"Unhealthy","events":"Unhealthy","email":"Unhealthy"}}""");
     }
 
     [Fact]

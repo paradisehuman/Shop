@@ -1,11 +1,15 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 import { BrowserRouter, Link, Navigate, NavLink, Outlet, Route, Routes, useLocation } from 'react-router'
+import { ConfirmEmailNote } from './ConfirmEmailNote'
 import { BasketPage } from './pages/BasketPage'
 import { CheckoutPage } from './pages/CheckoutPage'
+import { ConfirmEmailPage } from './pages/ConfirmEmailPage'
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
 import { ManagePage } from './pages/ManagePage'
 import { OrdersPage } from './pages/OrdersPage'
 import { ProductsPage } from './pages/ProductsPage'
+import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { SignInPage } from './pages/SignInPage'
 import { createClient, useBasket, useMe, useSignOut } from './shop'
 import { ChangeError, LoadError, Loading } from './ui'
@@ -18,11 +22,15 @@ export function App() {
       <BrowserRouter>
         <Header />
         <main>
+          <Reminder />
           <Routes>
             <Route path="/" element={<ProductsPage />} />
             {/* The keys give each form its own fields and error. */}
             <Route path="/sign-in" element={<SignInPage key="sign-in" />} />
             <Route path="/register" element={<SignInPage key="register" isNew />} />
+            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
+            <Route path="/confirm-email" element={<ConfirmEmailPage />} />
             <Route element={<SignedInOnly />}>
               <Route path="/basket" element={<BasketPage />} />
               <Route path="/checkout" element={<CheckoutPage />} />
@@ -37,6 +45,12 @@ export function App() {
       </BrowserRouter>
     </QueryClientProvider>
   )
+}
+
+/** On every page, except the one that confirms the email. That page shows it only if its link does not work. */
+function Reminder() {
+  const { pathname } = useLocation()
+  return pathname === '/confirm-email' ? null : <ConfirmEmailNote />
 }
 
 function SignedInOnly() {

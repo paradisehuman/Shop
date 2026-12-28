@@ -14,6 +14,17 @@ public record LoginRequest(
     [property: JsonRequired] string Email,
     [property: JsonRequired] [MaxLength(128)] string Password);
 
+public record ConfirmEmailRequest(
+    [property: JsonRequired] Guid AccountId,
+    [property: JsonRequired] string Token);
+
+public record ForgotPasswordRequest([property: JsonRequired] string Email);
+
+public record ResetPasswordRequest(
+    [property: JsonRequired] Guid AccountId,
+    [property: JsonRequired] string Token,
+    [property: JsonRequired] [MaxLength(128)] string Password);
+
 public record CreateProductRequest(
     [property: JsonRequired] string Picture,
     [property: JsonRequired] [Required(ErrorMessage = "Enter a title.")] string Title,

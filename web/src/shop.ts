@@ -54,6 +54,7 @@ const MeQuery = graphql(`
     me {
       firstName
       email
+      emailConfirmed
       isAdmin
     }
   }
@@ -227,6 +228,29 @@ export function useSignOut() {
     },
   })
 }
+
+/** Sends the signed-in customer another link that confirms their email. */
+export const useSendConfirmation = () =>
+  useChange(async () => {
+    await change('POST', '/api/Account/send-confirmation')
+  })
+
+type EmailedLink = { accountId: string; token: string }
+
+export const useConfirmEmail = () =>
+  useChange(async (link: EmailedLink) => {
+    await change('POST', '/api/Account/confirm-email', link)
+  })
+
+export const useForgotPassword = () =>
+  useChange(async (email: string) => {
+    await change('POST', '/api/Account/forgot-password', { email })
+  })
+
+export const useResetPassword = () =>
+  useChange(async (input: EmailedLink & { password: string }) => {
+    await change('POST', '/api/Account/reset-password', input)
+  })
 
 export const useAddToBasket = () => useChange(({ id }: ChosenProduct) => addToBasket(id))
 

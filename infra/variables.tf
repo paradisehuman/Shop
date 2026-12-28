@@ -22,6 +22,12 @@ variable "rabbitmq_ui_port" {
   default     = 15672
 }
 
+variable "mail_port" {
+  description = "Port of the page that shows the caught emails on this machine."
+  type        = number
+  default     = 8025
+}
+
 variable "dashboard_port" {
   description = "Port of the monitoring dashboard on this machine."
   type        = number

@@ -12,7 +12,9 @@ const admin = { firstName: 'Admin', email: 'admin@example.com', password: 'stapl
 /** A small stand-in for the API. The real one is covered by Shop.Tests and the smoke test. */
 class FakeApi {
   products = [{ ...lamp }]
-  accounts: (typeof sara & { isAdmin?: boolean })[] = [sara, omar, admin]
+  accounts: (typeof sara & { isAdmin?: boolean; emailConfirmed?: boolean })[] = [sara, omar, admin].map((account) => ({ ...account }))
+  /** The links in the emails that were sent. Each works once. */
+  links: { page: string; account: string; token: string }[] = []
   /** The email of the signed-in customer. The browser keeps this in a cookie. */
   signedIn: string | null = sara.email
   /** A reserved item holds its price, which is the 100 that every test starts with unless it says otherwise. */
@@ -51,7 +53,7 @@ class FakeApi {
     }
     if (name === 'Me') {
       const account = this.accounts.find((account) => account.email === this.signedIn)
-      return { data: { me: account ? { ...account, isAdmin: account.isAdmin ?? false } : null } }
+      return { data: { me: account ? { emailConfirmed: true, ...account, isAdmin: account.isAdmin ?? false } : null } }
     }
     if (!this.signedIn) {
       return { errors: [{ message: 'Please sign in first.', extensions: { code: 'NOT_SIGNED_IN' } }], data: {} }
@@ -87,8 +89,9 @@ class FakeApi {
     if (basketId) return this.changeQuantity(this.baskets[basketId], Number(body.quantity))
     switch (request) {
       case 'POST /backend/api/Account/register':
-        this.accounts.push(body as typeof sara)
+        this.accounts.push({ ...(body as typeof sara), emailConfirmed: false })
         this.signedIn = body.email
+        this.sendLink('confirm-email', body.email)
         return Response.json({ id: body.email })
       case 'POST /backend/api/Account/login':
         if (!this.accounts.some((account) => account.email === body.email && account.password === body.password)) {
@@ -96,6 +99,17 @@ class FakeApi {
         }
         this.signedIn = body.email
         return new Response()
+      case 'POST /backend/api/Account/send-confirmation':
+        this.sendLink('confirm-email', this.signedIn!)
+        return new Response()
+      case 'POST /backend/api/Account/forgot-password':
+        if (this.accounts.some((account) => account.email === body.email)) this.sendLink('reset-password', body.email)
+        return new Response()
+      case 'POST /backend/api/Account/confirm-email':
+        return this.useLink('confirm-email', body, { emailConfirmed: true })
+      case 'POST /backend/api/Account/reset-password':
+        this.signedIn = null
+        return this.useLink('reset-password', body, { emailConfirmed: true, password: body.password })
       case 'POST /backend/api/Account/logout':
         this.signedIn = null
         return new Response()
@@ -139,6 +153,18 @@ class FakeApi {
       default:
         throw new Error(`Unexpected request: ${request}`)
     }
+  }
+
+  private sendLink(page: string, account: string) {
+    this.links.push({ page, account, token: `${this.links.length}+/=` })
+  }
+
+  private useLink(page: string, { accountId, token }: Record<string, string>, change: object) {
+    const link = this.links.findIndex((link) => link.page === page && link.account === accountId && link.token === token)
+    if (link < 0) return Response.json({ detail: 'This link is not valid any more. Please ask for a new one.' }, { status: 400 })
+    this.links.splice(link, 1)
+    Object.assign(this.accounts.find((account) => account.email === accountId)!, change)
+    return new Response()
   }
 
   private changeQuantity(basket: FakeApi['baskets'][string], quantity: number) {
@@ -851,4 +877,112 @@ test('the welcome banner shows above products, but not in an empty shop', async 
   open('/')
   expect(await screen.findByText(/No products are on sale right now/)).toBeVisible()
   expect(screen.queryByText('Welcome to the shop')).not.toBeInTheDocument()
+})
+
+/** Opens the newest link from an email, like in a new tab. */
+function openLink() {
+  const { page, account, token } = api.links.at(-1)!
+  cleanup()
+  return open(`/${page}#account=${encodeURIComponent(account)}&token=${encodeURIComponent(token)}`)
+}
+
+async function askForPassword(email: string) {
+  api.signedIn = null
+  const user = open('/sign-in')
+  await user.click(await screen.findByRole('link', { name: 'Forgot your password?' }))
+  await user.type(await screen.findByLabelText('Email'), email)
+  await user.click(screen.getByRole('button', { name: 'Send link' }))
+  expect(await screen.findByText(new RegExp(`If ${email} has an account, a link is on its way`))).toBeVisible()
+}
+
+test('a customer who forgot their password chooses a new one and signs in with it', async () => {
+  await askForPassword(sara.email)
+
+  const user = openLink()
+  await user.type(await screen.findByLabelText(/New password/), 'a new password')
+  await user.click(screen.getByRole('button', { name: 'Save password' }))
+  expect(await screen.findByText(/Your password is changed/)).toBeVisible()
+
+  await user.click(within(screen.getByRole('main')).getByRole('link', { name: 'Sign in' }))
+  await user.type(await screen.findByLabelText('Email'), sara.email)
+  await user.type(screen.getByLabelText('Password'), 'a new password')
+  await user.click(screen.getByRole('button', { name: 'Sign in' }))
+  expect(await screen.findByText('Sara')).toBeVisible()
+})
+
+test('the page for a forgotten password says the same for an unknown email', async () => {
+  await askForPassword('nobody@example.com')
+
+  expect(api.links).toEqual([])
+})
+
+test('a link for a new password that was used already leads to a new one', async () => {
+  await askForPassword(sara.email)
+  const user = openLink()
+  api.links = []
+  await user.type(await screen.findByLabelText(/New password/), 'a new password')
+  await user.click(screen.getByRole('button', { name: 'Save password' }))
+
+  expect(await screen.findByText(/This link is not valid any more/)).toBeVisible()
+  await user.click(screen.getByRole('link', { name: 'Ask for a new link' }))
+  expect(await screen.findByRole('heading', { name: 'Forgot your password?' })).toBeVisible()
+})
+
+test.each(['/reset-password', '/confirm-email', '/confirm-email#account=sara'])('%s without a whole link says so', async (path) => {
+  open(path)
+
+  expect(await screen.findByText(/This link is not complete/)).toBeVisible()
+  expect(screen.queryByRole('button', { name: /Save password|Confirm my email/ })).not.toBeInTheDocument()
+})
+
+test('a new customer is reminded to confirm their email until they do', async () => {
+  api.signedIn = null
+  const user = open('/register')
+  await user.type(await screen.findByLabelText('First name'), 'Lena')
+  await user.type(screen.getByLabelText('Email'), 'lena@example.com')
+  await user.type(screen.getByLabelText('Password'), 'long enough')
+  await user.click(screen.getByRole('button', { name: 'Create account' }))
+  expect(await screen.findByText(/link we sent to lena@example.com/)).toBeVisible()
+  expect(await addButton()).toBeEnabled()
+
+  const later = openLink()
+  await later.click(await screen.findByRole('button', { name: 'Confirm my email' }))
+  expect(await screen.findByText(/your email is confirmed/)).toBeVisible()
+
+  await later.click(screen.getByRole('link', { name: 'See the products' }))
+  await addButton()
+  expect(screen.queryByText(/link we sent to/)).not.toBeInTheDocument()
+})
+
+test('a customer asks for another link, and is told when it is too soon', async () => {
+  api.accounts[0].emailConfirmed = false
+  const user = open('/')
+  api.failNext = { status: 400, detail: 'The last link is less than five minutes old.' }
+  await user.click(await screen.findByRole('button', { name: 'Send it again' }))
+  expect(await screen.findByText('The last link is less than five minutes old.')).toBeVisible()
+  expect(api.links).toEqual([])
+
+  await user.click(screen.getByRole('button', { name: 'Send it again' }))
+  expect(await screen.findByText(/A new link is on its way/)).toBeVisible()
+  expect(api.links).toHaveLength(1)
+})
+
+test('a used link for confirming offers another one', async () => {
+  api.accounts[0].emailConfirmed = false
+  api.links = [{ page: 'confirm-email', account: sara.email, token: 'old' }]
+  const user = openLink()
+  api.links = []
+  await user.click(await screen.findByRole('button', { name: 'Confirm my email' }))
+
+  expect(await screen.findByText(/This link is not valid any more/)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Send it again' }))
+  expect(await screen.findByText(/A new link is on its way/)).toBeVisible()
+})
+
+test.each([null, sara.email])('nobody else is asked to confirm an email: %s', async (email) => {
+  api.signedIn = email
+  open('/')
+  await addButton()
+
+  expect(screen.queryByRole('button', { name: 'Send it again' })).not.toBeInTheDocument()
 })
