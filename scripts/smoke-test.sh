@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Buys through the running Docker stack and checks sign-in, the admin, prices, stock, orders, errors, simultaneous requests and events.
+# Buys through the running Docker stack and checks sign-in, the admin, prices, price changes, stock, orders, errors, simultaneous requests and events.
 # It stops RabbitMQ for a moment to check that no event is lost.
 # Start the stack first: docker compose up --build -d
 # If you changed the admin's password, set ADMIN_PASSWORD here too.
@@ -139,6 +139,23 @@ expect_post_status "status for missing price" /api/Product '{"picture":"p","titl
 who=shopper
 expect_event "event was consumed" 15
 
+# A reserved item keeps its price and can be bought after the product goes off sale.
+who=admin
+changed=$(new_id /api/Product "{\"picture\":\"p\",\"title\":\"changed-$tag\",\"description\":\"d\",\"price\":10,\"stock\":1}")
+send POST "/api/Product/$changed/change-stock" '{"change":4}'
+who=racer
+held=$(new_id /api/Basket '')
+send PUT /api/Basket "{\"basketId\":\"$held\",\"productId\":\"$changed\",\"quantity\":2}"
+who=admin
+send PUT "/api/Product/$changed" "{\"picture\":\"p\",\"title\":\"changed-$tag\",\"description\":\"d\",\"price\":15}"
+send PUT "/api/Product/$changed/on-sale" '{"isOnSale":false}'
+who=racer
+held_total() { call "$base/api/Basket/get-basket-total-price?basketId=$held"; }
+expect "total of a reserved item after a price change" "$(held_total)" 20
+expect_post_status "status for a checkout with another total" /checkout "{\"basketId\":\"$held\",\"expectedTotal\":30}" 400
+expect_post_status "status for buying a reserved item that went off sale" /checkout "{\"basketId\":\"$held\",\"expectedTotal\":20}" 200
+expect "stock after restocking and that purchase" "$(query "SELECT Stock FROM Products WHERE Id='$changed'")" 3
+
 # Sends the same kind of request for every basket at once and counts how many succeed.
 count_parallel_successes() {
   local dir; dir=$(mktemp -d)
@@ -170,7 +187,7 @@ checkouts=()
 for _ in $(seq 15); do checkouts+=("{\"basketId\":\"$basket\"}"); done
 winners=$(count_parallel_successes POST /checkout "${checkouts[@]}")
 expect "successful checkouts of one basket, of 15 at once" "$winners" 1
-expect "orders from those checkouts" "$(query "SELECT COUNT(*) FROM Orders WHERE CustomerId='$racer'")" 1
+expect "orders from those checkouts" "$(query "SELECT COUNT(*) FROM OrderItem i WHERE i.ProductId='$last'")" 1
 
 who=shopper
 trap 'rm -r "$cookies"; docker start "$(container rabbitmq)" >/dev/null 2>&1' EXIT

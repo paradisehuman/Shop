@@ -14,6 +14,24 @@ Content-Type: application/json
 
 { "picture": "https://example.com/mug.jpg", "title": "Mug", "description": "Blue mug", "price": 100, "stock": 10 }
 
+### Change a product, still as the admin
+PUT {{host}}/api/Product/{{productId}}
+Content-Type: application/json
+
+{ "picture": "https://example.com/mug.jpg", "title": "Mug", "description": "Blue mug", "price": 120 }
+
+### Add to its stock, or remove with a negative number
+POST {{host}}/api/Product/{{productId}}/change-stock
+Content-Type: application/json
+
+{ "change": 5 }
+
+### Take it off sale, or put it back with true
+PUT {{host}}/api/Product/{{productId}}/on-sale
+Content-Type: application/json
+
+{ "isOnSale": false }
+
 ### Register. This also signs in: the editor keeps the cookie for the requests below.
 POST {{host}}/api/Account/register
 Content-Type: application/json

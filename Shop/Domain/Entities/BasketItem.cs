@@ -10,10 +10,14 @@ public class BasketItem
     public Guid Id { get; private set; }
     public Product Product { get; private set; }
     public int Quantity { get; private set; }
-    public Price Price { get; private set; }
+    /// <summary>The price that is held while the item is reserved. Use <see cref="UnitPrice"/> to calculate.</summary>
+    [JsonInclude] public Price Price { get; private set; }
 
     /// <summary>True while the quantity is taken out of the product's stock.</summary>
     [JsonInclude] public bool IsReserved { get; private set; }
+
+    /// <summary>What one costs in this basket: the held price while the item is reserved, and today's price otherwise.</summary>
+    [JsonIgnore] public Price UnitPrice => IsReserved ? Price : Product.Price;
 
     private BasketItem() { }
 
@@ -21,16 +25,16 @@ public class BasketItem
     {
         Product = product;
         Quantity = quantity;
-        // Own copy: EF Core cannot track one Price instance for both the product and the item.
-        Price = new Price(product.Price.Value);
+        HoldTodaysPrice();
     }
 
-    /// <summary>Takes the whole quantity out of stock, unless that was already done.</summary>
+    /// <summary>Takes the whole quantity out of stock and holds today's price, unless that was already done.</summary>
     public void Reserve()
     {
         if (IsReserved) return;
 
         Product.Stock.ReduceStock(Quantity);
+        HoldTodaysPrice();
         IsReserved = true;
     }
 
@@ -43,10 +47,15 @@ public class BasketItem
         IsReserved = false;
     }
 
+    /// <summary>Moves the whole item to today's price.</summary>
     public void IncreaseQuantity(int amount)
     {
         Quantity += amount;
+        HoldTodaysPrice();
     }
+
+    // A copy, because EF Core cannot track one Price instance for both the product and the item.
+    private void HoldTodaysPrice() => Price = new Price(Product.Price.Value);
 
     public void DecreaseQuantity(int amount)
     {

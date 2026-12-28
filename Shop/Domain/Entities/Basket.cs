@@ -28,7 +28,7 @@ public class Basket : IAggregateRoot, IHasDomainEvents
         get
         {
             var total = Items.Aggregate(new Price(0),
-                (sum, item) => sum.Add(item.Product.Price.Multiply(item.Quantity)));
+                (sum, item) => sum.Add(item.UnitPrice.Multiply(item.Quantity)));
 
             if (Discount == null) return total;
 
@@ -46,7 +46,7 @@ public class Basket : IAggregateRoot, IHasDomainEvents
             if (Discount == null) return new Price(0);
 
             var total = Items.Aggregate(new Price(0),
-                (sum, item) => sum.Add(item.Product.Price.Multiply(item.Quantity)));
+                (sum, item) => sum.Add(item.UnitPrice.Multiply(item.Quantity)));
 
             var discountAmount = total.Multiply(Discount.Value);
 
@@ -77,6 +77,8 @@ public class Basket : IAggregateRoot, IHasDomainEvents
             throw new BusinessRuleException("Cannot add items to a completed basket.");
         if (quantity <= 0)
             throw new BusinessRuleException("Quantity must be greater than zero.");
+        if (!product.IsOnSale)
+            throw new BusinessRuleException($"{product.Title} is no longer on sale.");
 
         LastChangedAt = DateTimeOffset.UtcNow;
 
@@ -121,16 +123,19 @@ public class Basket : IAggregateRoot, IHasDomainEvents
         AddDomainEvent(new BasketItemsReleasedEvent(this));
     }
 
-    /// <summary>Takes the stock of released items again, for all of them or for none.</summary>
+    /// <summary>Takes the stock of released items again at today's prices, for all of them or for none.</summary>
     public void ReserveItems()
     {
-        var shortItems = Items.Where(i => !i.IsReserved && !i.Product.Stock.IsInStock(i.Quantity))
-            .Select(i => i.Product.Stock.Quantity == 0
-                ? $"{i.Product.Title} (sold out)"
-                : $"{i.Product.Title} ({i.Product.Stock.Quantity} left)")
+        var missing = Items.Where(i => !i.IsReserved && !(i.Product.IsOnSale && i.Product.Stock.IsInStock(i.Quantity)))
+            .Select(i => i.Product switch
+            {
+                { IsOnSale: false } => $"{i.Product.Title} (no longer on sale)",
+                { Stock.Quantity: 0 } => $"{i.Product.Title} (sold out)",
+                _ => $"{i.Product.Title} ({i.Product.Stock.Quantity} left)"
+            })
             .ToList();
-        if (shortItems.Count > 0)
-            throw new BusinessRuleException($"Not enough stock for {string.Join(", ", shortItems)}. Nothing was bought.");
+        if (missing.Count > 0)
+            throw new BusinessRuleException($"Not available: {string.Join(", ", missing)}. Nothing was bought.");
 
         Items.ForEach(i => i.Reserve());
     }

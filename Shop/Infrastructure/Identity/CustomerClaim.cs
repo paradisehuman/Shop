@@ -34,4 +34,13 @@ public static class CustomerClaim
     /// <summary>The signed-in customer. This is the only place a customer ID should come from.</summary>
     public static Guid GetCustomerId(this ClaimsPrincipal user) =>
         Guid.TryParse(user.FindFirstValue(Type), out var id) ? id : throw new NotSignedInException();
+
+    public static bool IsAdmin(this ClaimsPrincipal user) => user.IsInRole(Roles.Admin);
+
+    /// <summary>For GraphQL. Controllers use [Authorize(Roles = Roles.Admin)].</summary>
+    public static void RequireAdmin(this ClaimsPrincipal user)
+    {
+        if (!user.IsSignedIn()) throw new NotSignedInException();
+        if (!user.IsAdmin()) throw new NotAllowedException();
+    }
 }

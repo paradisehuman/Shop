@@ -17,12 +17,33 @@ public class Query
 
     // Paging needs an IQueryable, so this reads the DbContext directly. The ID keeps the order stable for equal titles.
     [UsePaging]
+    [GraphQLDescription("The products that are on sale.")]
     public IQueryable<ProductView> GetProducts(ShopDbContext dbContext) =>
-        dbContext.Products.OrderBy(p => p.Title).ThenBy(p => p.Id).Select(ProductView.Projection);
+        dbContext.Products.Where(p => p.IsOnSale).OrderBy(p => p.Title).ThenBy(p => p.Id).Select(ProductView.Projection);
 
-    public async Task<ProductView?> GetProductAsync(Guid id, ShopDbContext dbContext, CancellationToken cancellationToken) =>
-        await dbContext.Products.Where(p => p.Id == id).Select(ProductView.Projection)
+    [UsePaging]
+    [GraphQLDescription("For the admin: every product, on sale or not.")]
+    public IQueryable<ProductView> GetAllProducts(ClaimsPrincipal user, ShopDbContext dbContext)
+    {
+        user.RequireAdmin();
+        return dbContext.Products.OrderBy(p => p.Title).ThenBy(p => p.Id).Select(ProductView.Projection);
+    }
+
+    [GraphQLDescription("A product that is on sale. The admin can read the others too.")]
+    public async Task<ProductView?> GetProductAsync(Guid id, ClaimsPrincipal user, ShopDbContext dbContext,
+        CancellationToken cancellationToken)
+    {
+        var isAdmin = user.IsAdmin();
+        return await dbContext.Products.Where(p => p.Id == id && (p.IsOnSale || isAdmin)).Select(ProductView.Projection)
             .FirstOrDefaultAsync(cancellationToken) ?? throw new NotFoundException("Product not found.");
+    }
+
+    [GraphQLDescription("For the admin: the total of all discounts so far.")]
+    public decimal? GetDiscountTotal(ClaimsPrincipal user, IBasketService basketService)
+    {
+        user.RequireAdmin();
+        return basketService.GetAllDiscountPrices();
+    }
 
     [GraphQLDescription("The signed-in customer, or null.")]
     public async Task<AccountView?> GetMeAsync(ClaimsPrincipal user, ShopDbContext dbContext, CancellationToken cancellationToken)
@@ -30,7 +51,7 @@ public class Query
         if (!user.IsSignedIn()) return null;
 
         var customerId = user.GetCustomerId();
-        var isAdmin = user.IsInRole(Roles.Admin); // from the cookie, like in the controllers
+        var isAdmin = user.IsAdmin(); // from the cookie, like in the controllers
         return await dbContext.Users.Where(a => a.CustomerId == customerId)
             .Select(a => new AccountView(a.Customer.FirstName, a.Email!, isAdmin))
             .FirstOrDefaultAsync(cancellationToken);

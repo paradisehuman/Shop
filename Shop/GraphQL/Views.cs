@@ -10,11 +10,11 @@ namespace Shop.GraphQL;
 public record AccountView(string FirstName, string Email, bool IsAdmin);
 
 [GraphQLName("Product")]
-public record ProductView(Guid Id, string Title, string Description, string Picture, decimal Price, int Stock)
+public record ProductView(Guid Id, string Title, string Description, string Picture, decimal Price, int Stock, bool IsOnSale)
 {
     /// <summary>For database queries, so only these columns are read.</summary>
     internal static readonly Expression<Func<Product, ProductView>> Projection = p =>
-        new ProductView(p.Id, p.Title, p.Description, p.Picture, p.Price.Value, p.Stock.Quantity);
+        new ProductView(p.Id, p.Title, p.Description, p.Picture, p.Price.Value, p.Stock.Quantity, p.IsOnSale);
 
     internal static readonly Func<Product, ProductView> From = Projection.Compile();
 }
@@ -28,7 +28,7 @@ public record DiscountView(string Title, [property: GraphQLDescription("A fracti
 [GraphQLName("BasketItem")]
 public record BasketItemView(
     ProductView Product,
-    decimal UnitPrice,
+    [property: GraphQLDescription("Held while the item is reserved. After that, the product's price.")] decimal UnitPrice,
     int Quantity,
     [property: GraphQLDescription("False if the basket was inactive for too long. Checkout reserves the item again if there is enough stock.")]
     bool IsReserved);
@@ -43,7 +43,7 @@ public record BasketView(
     [property: GraphQLDescription("The price after the discount.")] decimal TotalPrice)
 {
     internal static BasketView From(Basket basket) => new(basket.Id, basket.CustomerId, basket.Status,
-        basket.Items.Select(i => new BasketItemView(ProductView.From(i.Product), i.Price.Value, i.Quantity, i.IsReserved)).ToList(),
+        basket.Items.Select(i => new BasketItemView(ProductView.From(i.Product), i.UnitPrice.Value, i.Quantity, i.IsReserved)).ToList(),
         basket.Discount is null ? null : DiscountView.From(basket.Discount),
         basket.TotalPrice.Value);
 }

@@ -4,7 +4,7 @@ using Shop.Domain.Exceptions;
 
 namespace Shop.Infrastructure;
 
-/// <summary>Turns expected errors into 400, 401, 404 and 409 responses. Anything else stays a 500 without details.</summary>
+/// <summary>Turns expected errors into 400, 401, 403, 404 and 409 responses. Anything else stays a 500 without details.</summary>
 public class ApiExceptionHandler(IProblemDetailsService problemDetails) : IExceptionHandler
 {
     public async ValueTask<bool> TryHandleAsync(HttpContext context, Exception exception, CancellationToken cancellationToken)
@@ -12,6 +12,7 @@ public class ApiExceptionHandler(IProblemDetailsService problemDetails) : IExcep
         (int Status, string Detail)? error = exception switch
         {
             NotSignedInException => (StatusCodes.Status401Unauthorized, exception.Message),
+            NotAllowedException => (StatusCodes.Status403Forbidden, exception.Message),
             NotFoundException => (StatusCodes.Status404NotFound, exception.Message),
             BusinessRuleException => (StatusCodes.Status400BadRequest, exception.Message),
             DbUpdateConcurrencyException => (StatusCodes.Status409Conflict,

@@ -24,8 +24,9 @@ export function BasketPage() {
         <>
           {released && (
             <p className="notice" role="status">
-              Some items are no longer reserved, because the basket was inactive for too long. You can buy them while they
-              last.{short && ' To check out, remove the items that are short. You can add them again in a smaller quantity.'}
+              Some items are no longer reserved, because the basket was inactive for too long. You can buy them at
+              today's price while they last.
+              {short && ' To check out, remove the items that are not available. If there are some left, you can add fewer.'}
             </p>
           )}
           <ul className="lines">
@@ -38,7 +39,7 @@ export function BasketPage() {
                     {quantity} × {money(unitPrice)}
                   </p>
                   {isShort({ product, quantity, isReserved }) && (
-                    <p className="short">{product.stock === 0 ? 'Sold out' : `Only ${product.stock} left`}</p>
+                    <p className="short">{missingText(product)}</p>
                   )}
                 </div>
                 <strong>{money(quantity * unitPrice)}</strong>
@@ -73,9 +74,16 @@ export function BasketPage() {
   )
 }
 
-/** A reserved item is already taken out of the stock, so only the others can be short. */
-function isShort(item: { isReserved: boolean; quantity: number; product: { stock: number } }) {
-  return !item.isReserved && item.product.stock < item.quantity
+type Availability = { stock: number; isOnSale: boolean }
+
+/** A reserved item can always be bought, so only the others can be short. */
+function isShort(item: { isReserved: boolean; quantity: number; product: Availability }) {
+  return !item.isReserved && (!item.product.isOnSale || item.product.stock < item.quantity)
+}
+
+function missingText({ stock, isOnSale }: Availability) {
+  if (!isOnSale) return 'No longer on sale'
+  return stock === 0 ? 'Sold out' : `Only ${stock} left`
 }
 
 export function EmptyBasket() {

@@ -16,14 +16,25 @@ public record LoginRequest(
 
 public record CreateProductRequest(
     [property: JsonRequired] string Picture,
-    [property: JsonRequired] string Title,
+    [property: JsonRequired] [Required(ErrorMessage = "Enter a title.")] string Title,
     [property: JsonRequired] string Description,
     [property: JsonRequired] decimal Price,
     [property: JsonRequired] int Stock);
+
+public record UpdateProductRequest(
+    [property: JsonRequired] string Picture,
+    [property: JsonRequired] [Required(ErrorMessage = "Enter a title.")] string Title,
+    [property: JsonRequired] string Description,
+    [property: JsonRequired] decimal Price);
+
+/// <summary>Adds to the stock, or takes away from it if the change is negative.</summary>
+public record ChangeStockRequest([property: JsonRequired] [Range(-1_000_000, 1_000_000)] int Change);
+
+public record PutOnSaleRequest([property: JsonRequired] bool IsOnSale);
 
 public record AddBasketItemRequest(
     [property: JsonRequired] Guid BasketId,
     [property: JsonRequired] Guid ProductId,
     [property: JsonRequired] int Quantity);
 
-public record CheckoutRequest([property: JsonRequired] Guid BasketId);
+public record CheckoutRequest([property: JsonRequired] Guid BasketId, decimal? ExpectedTotal = null);

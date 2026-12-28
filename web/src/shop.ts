@@ -47,6 +47,7 @@ const BasketQuery = graphql(`
           title
           picture
           stock
+          isOnSale
         }
       }
     }
@@ -188,8 +189,8 @@ export const useRemoveFromBasket = () =>
   })
 
 export const useCheckout = () =>
-  useChange(async (basketId: string) => {
-    await change('POST', '/checkout', { basketId })
+  useChange(async (purchase: { basketId: string; expectedTotal: number }) => {
+    await change('POST', '/checkout', purchase)
   })
 
 export const useAddSampleProducts = () =>
