@@ -33,7 +33,7 @@ There is no separate lint step. CI builds in Release, runs all tests, builds and
 
 ## Architecture
 
-One project, `Shop`, layered by folder: `Controllers` → `Application/Services` → `Domain`, with `Infrastructure` implementing the interfaces in `Domain/Contracts`. `GraphQL` sits beside `Controllers` and is read-only. All dependency injection and Rebus setup is in `Program.cs`.
+One project, `Shop`, layered by folder: `Controllers` → `Application/Services` → `Domain`, with `Infrastructure` implementing the interfaces in `Domain/Contracts`. `GraphQL` sits beside `Controllers` and is read-only. All dependency injection is in `Program.cs`, and the Rebus setup in `EventBus`.
 
 ### One request, one save
 
@@ -84,13 +84,24 @@ ASP.NET Core Identity, in `Infrastructure/Identity`. An `Account` belongs to one
 3. `OutboxBackgroundService` polls every second; `OutboxProcessor` publishes to RabbitMQ and deletes each sent row. Delivery is at least once.
 4. Rebus delivers to consumers in the same app (queue `shop-events`). Consumers extend `IdempotentConsumer<TEvent>`, whose inbox records `(EventId, consumer class name)` in the same transaction as the handler's database changes, so repeats are skipped.
 
-To add an event: derive from `DomainEvent`, raise it from the entity, add a consumer that extends `IdempotentConsumer<TEvent>`, and add a `bus.Subscribe<T>()` line in `Program.cs`. Consumers are registered automatically, but subscriptions are not.
+To add an event: derive from `DomainEvent`, raise it from the entity, add a consumer that extends `IdempotentConsumer<TEvent>`, and add a `bus.Subscribe<T>()` line in `EventBus`. Consumers are registered automatically, but subscriptions are not.
+
+`EventBus` connects to RabbitMQ in the background, so the shop opens without it. Don't go back to Rebus's `AddRebus`: it holds up the start of the app, and stops it after a minute without RabbitMQ.
+
+A background service must end without an error when the app stops, whatever exception it gets then: SQL Server sometimes answers a cancelled query with an ordinary one. `BackgroundServiceTests` checks this.
 
 Pitfalls:
 
 - Events carry whole entities as JSON, so entities must survive a System.Text.Json round trip. Properties with private setters that no constructor parameter covers need `[JsonInclude]`, or consumers silently read default values. `OutboxTests.Events_Should_KeepAllData_When_StoredAndReadBack` checks this for the basket and discount events; add new events there.
 - EF Core sets an entity's ID when it is added to the context, not in the constructor. An event that copies the ID when it is raised, like `BasketCreatedEvent`, needs the constructor to set it (see `Basket`).
 - The outbox stores the event's full type name and the inbox stores the consumer's class name. Renaming or moving an event makes waiting messages unreadable, and renaming a consumer makes it treat old events as new.
+
+### Health and request limits
+
+- `/health` returns 503 only for what the shop can't sell without. Trouble with events is `Degraded`, which is still 200. The `HEALTHCHECK` in `Shop/Dockerfile` reads it, and both stacks start the UI after it.
+- `RequestLimits` has the limits: `[EnableRateLimiting(RequestLimits.SignIns)]` for endpoints that hash a password, and one for all requests of a customer or address. `UseRateLimiter` must stay after `UseAuthentication`, or customers would be limited by address.
+- The address comes from nginx in `X-Forwarded-For`. `ASPNETCORE_FORWARDEDHEADERS_ENABLED` makes the API believe it and is set only in `compose.yaml` and `infra`.
+- `ShopApiFactory` sets limits that the tests can't reach. `RequestLimitTests` starts its own app with low ones.
 
 ### Errors
 

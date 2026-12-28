@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Buys through the running Docker stack and checks sign-in, the admin, prices, price changes, quantities, stock, orders, errors, simultaneous requests and events.
-# It stops RabbitMQ for a moment to check that no event is lost.
+# Buys through the running Docker stack and checks sign-in, the admin, prices, price changes, quantities, stock, orders, errors, request limits, simultaneous requests and events.
+# It stops RabbitMQ for a moment, and restarts the API meanwhile, to check that the shop goes on and no event is lost.
 # Start the stack first: docker compose up --build -d
 # If you changed the admin's password, set ADMIN_PASSWORD here too.
 # For the stack in infra/, set the prefix of its containers: CONTAINER_PREFIX=shop-tf- ./scripts/smoke-test.sh
@@ -71,10 +71,11 @@ buy() {
 # Passing the body as its own argument matters: bash 3.2 on macOS splits JSON inside "$(...)".
 expect_post_status() { expect "$1" "$(post_status "$2" "$3")" "$4"; }
 
+# Arguments: name, basket, seconds to wait.
 # The consumer logs this line, so it proves the event went through RabbitMQ and back.
 expect_event() {
-  local line="Basket $basket for customer $customer has been completed"
-  for _ in $(seq "$2"); do
+  local line="Basket $2 for customer $customer has been completed"
+  for _ in $(seq "$3"); do
     # No grep -q: closing the pipe early would fail the command under pipefail.
     if api_logs | grep -F "$line" >/dev/null; then
       echo "ok: $1"
@@ -86,10 +87,15 @@ expect_event() {
   exit 1
 }
 
-for _ in $(seq 60); do
-  curl -fs -m 2 -o /dev/null "$base/swagger/index.html" && break
-  sleep 1
-done
+wait_for_api() {
+  for _ in $(seq 60); do
+    curl -fs -m 5 -o /dev/null "$base/health" && return
+    sleep 1
+  done
+}
+
+wait_for_api
+expect "status of the health check" "$(status "$base/health")" 200
 call -o /dev/null "$base/swagger/v1/swagger.json"
 expect "status for a page of the UI" "$(status "$web/basket")" 200
 expect "status for the API through the UI" "$(status "$web/backend/graphql?sdl")" 200
@@ -137,7 +143,7 @@ who=admin
 expect_post_status "status for negative price" /api/Product '{"picture":"p","title":"t","description":"d","price":-1,"stock":1}' 400
 expect_post_status "status for missing price" /api/Product '{"picture":"p","title":"t","description":"d","stock":1}' 400
 who=shopper
-expect_event "event was consumed" 15
+expect_event "event was consumed" "$basket" 15
 
 # A reserved item keeps its price and can be bought after the product goes off sale. Only taking more of it is refused then.
 who=admin
@@ -197,10 +203,15 @@ who=shopper
 trap 'rm -r "$cookies"; docker start "$(container rabbitmq)" >/dev/null 2>&1' EXIT
 docker stop "$(container rabbitmq)" >/dev/null
 buy; expect "purchase total while RabbitMQ is down" "$total" 95
+earlier=$basket
+docker restart "$(container api)" >/dev/null
+wait_for_api
+buy; expect "purchase total after the API started without RabbitMQ" "$total" 95
 # Copy the waiting events, so each one is really delivered twice.
 query "INSERT INTO OutboxMessages (Type, Payload, OccurredOn) SELECT Type, Payload, OccurredOn FROM OutboxMessages"
 docker start "$(container rabbitmq)" >/dev/null
-expect_event "event was consumed after RabbitMQ came back" 90
+expect_event "event was consumed after RabbitMQ came back" "$basket" 90
+expect_event "event from before the restart was consumed too" "$earlier" 30
 
 for _ in $(seq 30); do
   [ "$(query "SELECT COUNT(*) FROM OutboxMessages")" = 0 ] && break
@@ -209,3 +220,11 @@ done
 sleep 3 # let the consumers finish
 handled=$(api_logs | grep -cF "Basket $basket for customer $customer has been completed")
 expect "times the event was handled after arriving twice" "$handled" 1
+
+# From a made-up address, like the ones that nginx passes on, so that nobody else is refused afterwards.
+who=visitor
+address="203.0.113.$((RANDOM % 254 + 1))"
+for _ in $(seq 21); do
+  last_status=$(status -X POST -H "X-Forwarded-For: $address" -H 'Content-Type: application/json' -d '{"email":"nobody@example.com","password":"wrong"}' "$base/api/Account/login")
+done
+expect "status for the 21st sign-in from one address in a minute" "$last_status" 429

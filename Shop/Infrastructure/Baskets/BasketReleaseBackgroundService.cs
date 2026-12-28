@@ -24,9 +24,9 @@ public class BasketReleaseBackgroundService(
                 await ReleaseInactiveBasketsAsync(stoppingToken);
             } while (await timer.WaitForNextTickAsync(stoppingToken));
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        catch (Exception) when (stoppingToken.IsCancellationRequested)
         {
-            // The app is shutting down.
+            // The app is shutting down. SQL Server sometimes answers a cancelled query with an ordinary error.
         }
     }
 

@@ -21,7 +21,8 @@ export async function query<TResult, TVariables>(
 
   const error = body?.errors?.[0]
   if (error) throw new ApiError(error.message, error.extensions?.code === 'NOT_SIGNED_IN')
-  if (!body?.data) throw unreachable()
+  // Without data, the request did not get as far as GraphQL, for example because there were too many.
+  if (!body?.data) throw body?.detail ? new ApiError(body.detail) : unreachable()
   return body.data
 }
 

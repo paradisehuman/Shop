@@ -21,11 +21,14 @@ class FakeApi {
   /** Answers the next change with this error. */
   failNext: { status: number; detail: string } | null = null
   down = false
+  /** Refuses to read anything, like the API above its request limit. */
+  tooManyRequests = false
 
   fetch = async (url: string, { method, body: json }: { method: string; body?: string }) => {
     if (this.down) throw new TypeError('Failed to fetch')
     const { pathname, searchParams } = new URL(url, 'http://shop.test')
     const body = json && JSON.parse(json)
+    if (this.tooManyRequests) return Response.json({ detail: 'Too many requests. Please try again in a minute.' }, { status: 429 })
     if (pathname === '/backend/graphql') return Response.json(this.query(body.query))
     if (this.failNext) {
       const { status, detail } = this.failNext
@@ -594,6 +597,17 @@ test('an API that is down can be tried again', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('The shop is not answering.')
 
   api.down = false
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+
+  expect(await addButton()).toBeEnabled()
+})
+
+test('too many requests are explained, and trying again works later', async () => {
+  api.tooManyRequests = true
+  const user = open('/')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Too many requests. Please try again in a minute.')
+
+  api.tooManyRequests = false
   await user.click(screen.getByRole('button', { name: 'Try again' }))
 
   expect(await addButton()).toBeEnabled()

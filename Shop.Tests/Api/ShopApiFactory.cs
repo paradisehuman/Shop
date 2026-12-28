@@ -34,6 +34,10 @@ public class ShopApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Database:MigrateOnStartup", "true");
         builder.UseSetting("BasketReservation:CheckInterval", "00:00:01");
         builder.UseSetting("Cleanup:Interval", "00:00:01");
+        // All tests share one address, so they would soon reach the real limits. In a container, nginx tells the address.
+        builder.UseSetting("RequestLimits:SignInsPerMinute", "100000");
+        builder.UseSetting("RequestLimits:RequestsPerMinute", "100000");
+        builder.UseSetting("ForwardedHeaders_Enabled", "true");
         builder.UseSetting("Admin:Email", AdminEmail);
         builder.UseSetting("Admin:Password", AdminPassword);
         builder.UseSetting("RabbitMqOptions:Host", _rabbitMq.Hostname);
@@ -55,6 +59,11 @@ public class ShopApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await using var scope = Services.CreateAsyncScope();
         return await query(scope.ServiceProvider.GetRequiredService<ShopDbContext>());
     }
+
+    /// <summary>How many apps take events from the queue at the moment.</summary>
+    public async Task<int> CountConsumersAsync() =>
+        (await _rabbitMq.ExecAsync(["rabbitmqctl", "list_consumers", "-q", "--no-table-headers", "queue_name"]))
+        .Stdout.Split('\n').Count(line => line == "shop-events");
 
     async Task IAsyncLifetime.DisposeAsync()
     {

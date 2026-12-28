@@ -31,7 +31,7 @@ This starts the UI, the API, SQL Server and RabbitMQ, and creates the database. 
 
 The shop is empty at first. Sign in as the admin, with `admin@example.com` and `AdminPass@word`, and the UI offers to add sample products. The admin's "Manage" page adds, edits and restocks products and takes them off sale. To choose another password, set `ADMIN_PASSWORD` before the first start. The API uses it only when it creates the admin.
 
-If a port is taken, set `WEB_PORT`, `SHOP_PORT` or `RABBITMQ_UI_PORT`. How long a basket keeps its stock, and how often the app checks, are set under `BasketReservation` in [`appsettings.json`](Shop/appsettings.json). When old baskets are deleted is set there under `Cleanup`. The passwords are defaults for local development only. `docker compose down` stops everything, and adding `-v` also deletes the database.
+If a port is taken, set `WEB_PORT`, `SHOP_PORT` or `RABBITMQ_UI_PORT`. How long a basket keeps its stock, and how often the app checks, are set under `BasketReservation` in [`appsettings.json`](Shop/appsettings.json). When old baskets are deleted is set there under `Cleanup`. The passwords are defaults for local development only. The containers restart by themselves, also after the computer restarts, until `docker compose down` stops everything. Adding `-v` also deletes the database.
 
 To see a complete purchase, leave the stack running and use a second terminal:
 
@@ -93,12 +93,29 @@ flowchart LR
 | `Shop/GraphQL` | GraphQL queries and the types they return |
 | `Shop/Application` | Services that coordinate each use case |
 | `Shop/Domain` | Entities, value objects, events and repository interfaces |
-| `Shop/Infrastructure` | EF Core, migrations, repositories, accounts, the outbox, the inbox and RabbitMQ publishing |
+| `Shop/Infrastructure` | EF Core, migrations, repositories, accounts, the outbox, the inbox, RabbitMQ, health checks and request limits |
 | `Shop.Tests` | Unit, integration and API tests |
 | `web` | The React UI |
 | `infra` | The same stack as Docker Compose, in Terraform |
 
 The reasons behind the design are in the [architecture decision record](docs/adr/adr.md).
+
+## Running it
+
+`GET /health` tells how the API is doing. It needs no sign-in:
+
+```json
+{ "status": "Healthy", "checks": { "database": "Healthy", "events": "Healthy" } }
+```
+
+- **Database:** if the API can't reach it, the status is `Unhealthy` and the status code is `503`.
+- **Events:** if one has waited for more than a minute, the status is `Degraded`, still with `200`. This usually means that RabbitMQ is down. The shop goes on selling, and the events are sent later.
+
+The API starts without RabbitMQ and keeps trying to connect. Without the database it can't start, so Docker restarts it until it can.
+
+One address can sign in or register 20 times a minute, and one customer can make 600 requests a minute. Visitors share the 600 with everyone at their address. Above that, the API returns `429`, with the seconds to wait in the `Retry-After` header. The numbers are under `RequestLimits` in [`appsettings.json`](Shop/appsettings.json).
+
+nginx tells the API the address of a visitor. The API believes it because `ASPNETCORE_FORWARDEDHEADERS_ENABLED` is set in both stacks, so the API's own port must not be reachable from the internet. Otherwise, a visitor could make up addresses and avoid the limit.
 
 ## API
 
@@ -192,7 +209,7 @@ dotnet test
 
 - **Unit tests** cover the domain rules for prices, stock, baskets and discounts.
 - **Integration tests** run the services and repositories together on EF Core's in-memory database, including the discount on a second purchase.
-- **API tests** start the real app and call its endpoints, with SQL Server and RabbitMQ in temporary containers ([Testcontainers](https://dotnet.testcontainers.org/)). They cover purchases, GraphQL queries, error responses, simultaneous requests, events and the background jobs.
+- **API tests** start the real app and call its endpoints, with SQL Server and RabbitMQ in temporary containers ([Testcontainers](https://dotnet.testcontainers.org/)). They cover purchases, GraphQL queries, error responses, simultaneous requests, request limits, events, the background jobs, and what works while the database or RabbitMQ is down.
 - **UI tests** (`npm test` in `web`) go through the screens with a stand-in for the API.
 - **The smoke test** (`scripts/smoke-test.sh`) is run separately, against the Docker Compose stack.
 
