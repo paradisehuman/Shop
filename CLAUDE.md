@@ -59,6 +59,7 @@ ASP.NET Core Identity, in `Infrastructure/Identity`. An `Account` belongs to one
 - The customer's ID comes only from `User.GetCustomerId()`, which reads the sign-in cookie. Never take it from a request.
 - Services get that ID and throw `NotFoundException` for someone else's basket or order, with the same message as for an unknown one.
 - Controllers for customers' own data need `[Authorize]`. GraphQL has no such attribute: a field that calls `GetCustomerId()` gives the error `NOT_SIGNED_IN` by itself.
+- `[Authorize(Roles = Roles.Admin)]` is for managing the shop. `AdminSetup` creates the admin at startup from `Admin:Email` and `Admin:Password`, which only `compose.yaml` and `infra` set. Never make an admin of an existing account: emails are not confirmed.
 - `AccountService.RegisterAsync` saves the account, the customer and its events in the one save inside `UserManager.CreateAsync`.
 - `ShopDbContext` also stores the keys that protect the cookie. Without them, every new API container would sign everyone out.
 

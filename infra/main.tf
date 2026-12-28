@@ -127,6 +127,8 @@ resource "docker_container" "api" {
     "ConnectionStrings__DefaultConnection=Server=sqlserver,1433;Database=ShopDb;User Id=SA;Password=${var.sql_password};TrustServerCertificate=true",
     "RabbitMqOptions__Host=rabbitmq",
     "Database__MigrateOnStartup=true",
+    "Admin__Email=admin@example.com",
+    "Admin__Password=${var.admin_password}",
   ]
 
   networks_advanced {

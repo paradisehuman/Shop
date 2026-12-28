@@ -28,6 +28,7 @@ const MeQuery = graphql(`
     me {
       firstName
       email
+      isAdmin
     }
   }
 `)

@@ -2,7 +2,13 @@
 @productId = paste-the-returned-id
 @basketId = paste-the-returned-id
 
-### Create a product
+### Sign in as the admin of the local stack. The password is in compose.yaml.
+POST {{host}}/api/Account/login
+Content-Type: application/json
+
+{ "email": "admin@example.com", "password": "paste-the-password" }
+
+### Create a product. Only the admin can.
 POST {{host}}/api/Product
 Content-Type: application/json
 

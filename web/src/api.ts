@@ -29,6 +29,7 @@ export async function query<TResult, TVariables>(
 export async function change(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: object): Promise<string> {
   const response = await send(method, path, body)
   if (response.status === 401) throw new ApiError('Please sign in first.', true)
+  if (response.status === 403) throw new ApiError('Only an admin can do this.')
   if (!response.ok) {
     // The API explains expected errors in the problem details format.
     const problem = await response.json().catch(() => null)

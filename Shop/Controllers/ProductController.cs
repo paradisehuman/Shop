@@ -1,6 +1,7 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Shop.Application.Contracts;
-using Shop.Domain.Entities;
+using Shop.Infrastructure.Identity;
 
 namespace Shop.Controllers;
 
@@ -8,6 +9,7 @@ namespace Shop.Controllers;
 [Route("api/[controller]")]
 public class ProductController(IProductService productService) : ControllerBase
 {
+    [Authorize(Roles = Roles.Admin)]
     [HttpPost]
     public async Task<ActionResult<CreatedIdResponse>> AddProduct(CreateProductRequest request)
     {

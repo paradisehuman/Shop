@@ -5,7 +5,9 @@ using Shop.Domain.Exceptions;
 
 namespace Shop.Infrastructure.Identity;
 
-/// <summary>Puts the customer's ID into the sign-in cookie, so requests don't have to say who they are for.</summary>
+/// <summary>
+/// Puts the customer's ID into the sign-in cookie, so requests don't have to say who they are for, and the role of an admin.
+/// </summary>
 public class AccountClaimsFactory(UserManager<Account> users, IOptions<IdentityOptions> options)
     : UserClaimsPrincipalFactory<Account>(users, options)
 {
@@ -13,8 +15,14 @@ public class AccountClaimsFactory(UserManager<Account> users, IOptions<IdentityO
     {
         var identity = await base.GenerateClaimsAsync(account);
         identity.AddClaim(new Claim(CustomerClaim.Type, account.CustomerId.ToString()));
+        if (account.IsAdmin) identity.AddClaim(new Claim(identity.RoleClaimType, Roles.Admin));
         return identity;
     }
+}
+
+public static class Roles
+{
+    public const string Admin = "Admin";
 }
 
 public static class CustomerClaim

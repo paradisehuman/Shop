@@ -68,6 +68,8 @@ builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
         options.ExpireTimeSpan = TimeSpan.FromDays(14);
     });
 builder.Services.AddAuthorization();
+builder.Services.AddOptions<AdminOptions>().BindConfiguration("Admin");
+builder.Services.AddScoped<AdminSetup>();
 builder.Services.AddDataProtection().SetApplicationName("Shop").PersistKeysToDbContext<ShopDbContext>();
 
 builder.Services.AddScoped<IDomainEventDispatcher, RabbitMqDomainEventDispatcher>()
@@ -123,6 +125,11 @@ if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
 {
     using var scope = app.Services.CreateScope();
     await scope.ServiceProvider.GetRequiredService<ShopDbContext>().Database.MigrateAsync();
+}
+
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    await scope.ServiceProvider.GetRequiredService<AdminSetup>().RunAsync();
 }
 
 // Configure the HTTP request pipeline.

@@ -33,3 +33,15 @@ variable "sql_password" {
     error_message = "SQL Server needs at least 8 characters, and a semicolon would break the connection string."
   }
 }
+
+variable "admin_password" {
+  description = "Password of the shop's admin, for local development only. The API reads it when it first creates the admin."
+  type        = string
+  sensitive   = true
+  default     = "AdminPass@word"
+
+  validation {
+    condition     = length(var.admin_password) >= 8
+    error_message = "The shop needs at least 8 characters."
+  }
+}

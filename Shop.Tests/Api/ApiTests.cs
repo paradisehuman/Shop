@@ -28,7 +28,7 @@ public class ApiTests(ShopApiFactory factory) : ApiTestBase(factory)
         order.CreatedAt.Offset.Should().Be(TimeSpan.Zero);
         (await customer.GetFromJsonAsync<OrderResponse>($"/api/Order/{order.Id}")).Should().BeEquivalentTo(order);
         (await StockAsync(product)).Should().Be(7);
-        (await Client.GetFromJsonAsync<decimal>("/api/Basket/get-all-discounted-prices"))
+        (await (await Factory.GetAdminAsync()).GetFromJsonAsync<decimal>("/api/Basket/get-all-discounted-prices"))
             .Should().BeGreaterThanOrEqualTo(10m);
     }
 
@@ -71,7 +71,7 @@ public class ApiTests(ShopApiFactory factory) : ApiTestBase(factory)
         await ExpectErrorAsync(await AddItemAsync(customer, basket, product, 2), 400, "Insufficient stock for product Product");
         await ExpectErrorAsync(await AddItemAsync(customer, basket, product, 0), 400, "Quantity must be greater than zero.");
         await ExpectErrorAsync(
-            await Client.PostAsJsonAsync("/api/Product", new CreateProductRequest("p", "t", "d", -1m, 1)),
+            await (await Factory.GetAdminAsync()).PostAsJsonAsync("/api/Product", new CreateProductRequest("p", "t", "d", -1m, 1)),
             400, "Price cannot be negative.");
     }
 
@@ -82,9 +82,9 @@ public class ApiTests(ShopApiFactory factory) : ApiTestBase(factory)
     [InlineData("/checkout", "not json")]
     public async Task InvalidBody_Should_Return400(string path, string body)
     {
-        var customer = await CreateCustomerAsync();
+        var admin = await Factory.GetAdminAsync(); // may call all of them
 
-        var response = await customer.PostAsync(path, new StringContent(body, null, "application/json"));
+        var response = await admin.PostAsync(path, new StringContent(body, null, "application/json"));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }

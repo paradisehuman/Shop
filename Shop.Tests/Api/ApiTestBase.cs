@@ -25,7 +25,8 @@ public abstract class ApiTestBase(ShopApiFactory factory)
     protected HttpClient Client { get; } = factory.CreateClient();
 
     protected async Task<Guid> CreateProductAsync(decimal price, int stock, string title = "Product") =>
-        await CreateAsync(Client, "/api/Product", new CreateProductRequest("picture", title, "Description", price, stock));
+        await CreateAsync(await Factory.GetAdminAsync(), "/api/Product",
+            new CreateProductRequest("picture", title, "Description", price, stock));
 
     /// <summary>A new customer who is signed in: the client keeps their cookie.</summary>
     protected async Task<HttpClient> CreateCustomerAsync()
@@ -40,6 +41,9 @@ public abstract class ApiTestBase(ShopApiFactory factory)
     protected static Task<HttpResponseMessage> RegisterAsync(HttpClient client, string email,
         string password = Password, string firstName = "Test") =>
         client.PostAsJsonAsync("/api/Account/register", new RegisterRequest(firstName, email, password));
+
+    protected static Task<HttpResponseMessage> LoginAsync(HttpClient client, string email, string password) =>
+        client.PostAsJsonAsync("/api/Account/login", new LoginRequest(email, password));
 
     protected static async Task<Guid> CreateBasketAsync(HttpClient customer) =>
         await CreateAsync<object?>(customer, "/api/Basket", null);

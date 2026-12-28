@@ -36,6 +36,7 @@ type Query {
 type Account {
   firstName: String!
   email: String!
+  isAdmin: Boolean!
 }
 
 type Basket {

@@ -122,7 +122,4 @@ public class AccountTests(ShopApiFactory factory) : ApiTestBase(factory)
         (await QueryAsync(customer, "{ me { email } }")).GetProperty("me").ValueKind
             .Should().Be(System.Text.Json.JsonValueKind.Null);
     }
-
-    private static Task<HttpResponseMessage> LoginAsync(HttpClient client, string email, string password) =>
-        client.PostAsJsonAsync("/api/Account/login", new LoginRequest(email, password));
 }

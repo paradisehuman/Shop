@@ -7,11 +7,12 @@ const lamp = { id: 'lamp', title: 'Lamp', description: 'Bright', picture: 'lamp.
 
 const sara = { firstName: 'Sara', email: 'sara@example.com', password: 'correct horse' }
 const omar = { firstName: 'Omar', email: 'omar@example.com', password: 'battery staple' }
+const admin = { firstName: 'Admin', email: 'admin@example.com', password: 'staple battery', isAdmin: true }
 
 /** A small stand-in for the API. The real one is covered by Shop.Tests and the smoke test. */
 class FakeApi {
   products = [{ ...lamp }]
-  accounts = [sara, omar]
+  accounts: (typeof sara & { isAdmin?: boolean })[] = [sara, omar, admin]
   /** The email of the signed-in customer. The browser keeps this in a cookie. */
   signedIn: string | null = sara.email
   baskets: Record<string, { owner: string; quantity: number; status: string; isReserved: boolean }> = {}
@@ -44,7 +45,8 @@ class FakeApi {
       return { data: { products: { nodes: this.products, pageInfo: { hasNextPage: false, endCursor: null } } } }
     }
     if (name === 'Me') {
-      return { data: { me: this.accounts.find((account) => account.email === this.signedIn) ?? null } }
+      const account = this.accounts.find((account) => account.email === this.signedIn)
+      return { data: { me: account ? { ...account, isAdmin: account.isAdmin ?? false } : null } }
     }
     if (!this.signedIn) {
       return { errors: [{ message: 'Please sign in first.', extensions: { code: 'NOT_SIGNED_IN' } }], data: {} }
@@ -64,7 +66,7 @@ class FakeApi {
   }
 
   private change(request: string, body: Record<string, string>, params: URLSearchParams) {
-    if (!this.signedIn && !/Account|Product/.test(request)) return new Response(null, { status: 401 })
+    if (!this.signedIn && !/Account/.test(request)) return new Response(null, { status: 401 })
     switch (request) {
       case 'POST /backend/api/Account/register':
         this.accounts.push(body as typeof sara)
@@ -108,6 +110,7 @@ class FakeApi {
         return Response.json('Purchase completed.')
       }
       case 'POST /backend/api/Product':
+        if (this.signedIn !== admin.email) return new Response(null, { status: 403 })
         this.products.push({ ...lamp, ...body, id: body.title })
         return Response.json({ id: body.title })
       default:
@@ -339,13 +342,36 @@ test('adding an item after the sign-in has ended keeps the item', async () => {
   expect(await screen.findByText('Lamp is in your basket.')).toBeVisible()
 })
 
-test('an empty shop offers sample products', async () => {
+test('an empty shop offers an admin sample products', async () => {
   api.products = []
+  api.signedIn = admin.email
   const user = open('/')
 
   await user.click(await screen.findByRole('button', { name: 'Add sample products' }))
 
   expect(await screen.findByRole('heading', { name: 'Stoneware mug' })).toBeVisible()
+})
+
+test.each([null, sara.email])('an empty shop offers no sample products to %s', async (email) => {
+  api.products = []
+  api.signedIn = email
+  open('/')
+
+  expect(await screen.findByText(/The shop has no products yet/)).toBeVisible()
+  await screen.findByRole(email ? 'button' : 'link', { name: email ? 'Sign out' : 'Sign in' })
+  expect(screen.queryByRole('button', { name: 'Add sample products' })).not.toBeInTheDocument()
+})
+
+test('an admin who is now signed in as a customer is told why adding products fails', async () => {
+  api.products = []
+  api.signedIn = admin.email
+  const user = open('/')
+  const button = await screen.findByRole('button', { name: 'Add sample products' })
+  api.signedIn = sara.email // in another tab
+
+  await user.click(button)
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Only an admin can do this.')
 })
 
 test('an API that is down can be tried again', async () => {
