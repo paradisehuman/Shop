@@ -45,6 +45,25 @@ type Query {
   product(id: UUID!): Product @cost(weight: "10")
   "For the admin: the total of all discounts so far."
   discountTotal: Decimal @cost(weight: "10")
+  "For the admin: the orders that are not shipped yet, the oldest first."
+  ordersToShip(
+    "Returns the first _n_ elements from the list."
+    first: Int
+    "Returns the elements in the list that come after the specified cursor."
+    after: String
+    "Returns the last _n_ elements from the list."
+    last: Int
+    "Returns the elements in the list that come before the specified cursor."
+    before: String
+  ): OrdersToShipConnection
+    @listSize(
+      assumedSize: 50
+      slicingArguments: ["first", "last"]
+      slicingArgumentDefaultValue: 10
+      sizedFields: ["edges", "nodes"]
+      requireOneSlicingArgument: false
+    )
+    @cost(weight: "10")
   "The signed-in customer, or null."
   me: Account @cost(weight: "10")
   basket(id: UUID!): Basket
@@ -61,6 +80,14 @@ type Account {
   email: String!
   emailConfirmed: Boolean!
   isAdmin: Boolean!
+}
+
+type Address {
+  name: String!
+  street: String!
+  postalCode: String!
+  city: String!
+  country: String!
 }
 
 "A connection to a list of items."
@@ -112,6 +139,10 @@ type Order {
   customerId: UUID!
   createdAt: DateTime!
   totalPrice: Decimal!
+  "Null for orders from before the shop asked for it."
+  address: Address
+  "Null while the order is being prepared."
+  shippedAt: DateTime
   items: [OrderItem!]!
 }
 
@@ -120,6 +151,24 @@ type OrderItem {
   productTitle: String!
   unitPrice: Decimal!
   quantity: Int!
+}
+
+"A connection to a list of items."
+type OrdersToShipConnection {
+  "Information to aid in pagination."
+  pageInfo: PageInfo!
+  "A list of edges."
+  edges: [OrdersToShipEdge!]
+  "A flattened list of the nodes."
+  nodes: [Order!]
+}
+
+"An edge in a connection."
+type OrdersToShipEdge {
+  "A cursor for use in pagination."
+  cursor: String!
+  "The item at the end of the edge."
+  node: Order!
 }
 
 "Information about pagination in a connection."

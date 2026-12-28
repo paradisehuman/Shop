@@ -97,7 +97,7 @@ public class BasketQuantityTests
         await _baskets.ChangeQuantityAsync(basket, _customer, await LampAsync(), 2);
 
         await ExpectAsync(basket, quantity: 2, left: 2, unitPrice: 100m, isReserved: false);
-        await _checkout.CheckoutAsync(basket, _customer);
+        await _checkout.CheckoutAsync(basket, _customer, TestAddress.Home);
         await ExpectAsync(basket, quantity: 2, left: 0, unitPrice: 100m, isReserved: true);
     }
 
@@ -157,7 +157,7 @@ public class BasketQuantityTests
     public async Task CompletedBasket_Should_StayAsItIs()
     {
         var basket = await CreateBasketAsync(quantity: 2, left: 5);
-        await _checkout.CheckoutAsync(basket, _customer);
+        await _checkout.CheckoutAsync(basket, _customer, TestAddress.Home);
         var lamp = await LampAsync();
 
         var act = () => _baskets.ChangeQuantityAsync(basket, _customer, lamp, 1);

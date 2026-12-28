@@ -9,6 +9,8 @@ const sara = { firstName: 'Sara', email: 'sara@example.com', password: 'correct 
 const omar = { firstName: 'Omar', email: 'omar@example.com', password: 'battery staple' }
 const admin = { firstName: 'Admin', email: 'admin@example.com', password: 'staple battery', isAdmin: true }
 
+const home = { name: 'Sara Miller', street: '12 Lake Road', postalCode: 'K1A 0B1', city: 'Ottawa', country: 'Canada' }
+
 /** A small stand-in for the API. The real one is covered by Shop.Tests and the smoke test. */
 class FakeApi {
   products = [{ ...lamp }]
@@ -19,7 +21,15 @@ class FakeApi {
   signedIn: string | null = sara.email
   /** A reserved item holds its price, which is the 100 that every test starts with unless it says otherwise. */
   baskets: Record<string, { owner: string; quantity: number; status: string; isReserved: boolean; heldPrice?: number }> = {}
-  orders: { id: string; owner: string; createdAt: string; quantity: number; totalPrice: number }[] = []
+  orders: {
+    id: string
+    owner: string
+    createdAt: string
+    quantity: number
+    totalPrice: number
+    address: typeof home | null
+    shippedAt: string | null
+  }[] = []
   /** Answers the next change with this error. */
   failNext: { status: number; detail: string } | null = null
   down = false
@@ -58,11 +68,15 @@ class FakeApi {
     if (!this.signedIn) {
       return { errors: [{ message: 'Please sign in first.', extensions: { code: 'NOT_SIGNED_IN' } }], data: {} }
     }
-    if (name === 'AllProducts' || name === 'DiscountTotal') {
+    if (['AllProducts', 'DiscountTotal', 'OrdersToShip'].includes(name)) {
       if (this.signedIn !== admin.email) {
         return { errors: [{ message: 'Only an admin can do this.', extensions: { code: 'NOT_ALLOWED' } }], data: {} }
       }
       if (name === 'DiscountTotal') return { data: { discountTotal: 12.5 } }
+      if (name === 'OrdersToShip') {
+        const nodes = this.orders.filter((order) => !order.shippedAt).map((order) => ({ ...order, items: items(order.quantity) }))
+        return { data: { ordersToShip: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } }
+      }
       return { data: { allProducts: { nodes: this.products, pageInfo: { hasNextPage: false, endCursor: null } } } }
     }
     if (name === 'OpenBasket' || name === 'OpenBasketId') {
@@ -83,6 +97,12 @@ class FakeApi {
 
   private change(request: string, body: Record<string, string>, params: URLSearchParams) {
     if (!this.signedIn && !/Account/.test(request)) return new Response(null, { status: 401 })
+    const [, orderId] = /^POST .*api\/Order\/(.+)\/ship$/.exec(request) ?? []
+    if (orderId) {
+      if (this.signedIn !== admin.email) return new Response(null, { status: 403 })
+      this.orders.find((order) => order.id === orderId)!.shippedAt = '2026-12-24T12:00:00Z'
+      return new Response()
+    }
     const [, id, action] = /api\/Product\/(\w+)(.*)$/.exec(request) ?? []
     if (id) return this.changeProduct(this.products.find((product) => product.id === id)!, action, body)
     const [, basketId] = /^PUT .*api\/Basket\/(.+)\/items\/lamp$/.exec(request) ?? []
@@ -143,6 +163,8 @@ class FakeApi {
           id: `order-${n}`,
           createdAt: `2026-12-${20 + n}T12:00:00Z`,
           totalPrice,
+          address: body.address as unknown as typeof home,
+          shippedAt: null,
         })
         return Response.json('Purchase completed.')
       }
@@ -231,6 +253,19 @@ function manage() {
 
 const addButton = () => screen.findByRole('button', { name: 'Add Lamp to basket' })
 
+/** Fills in the address, unless it is there from the last order, and buys. */
+async function pay(user: ReturnType<typeof userEvent.setup>) {
+  const name = await screen.findByLabelText<HTMLInputElement>('Name')
+  if (!name.value) {
+    await user.type(name, home.name)
+    await user.type(screen.getByLabelText('Street and number'), home.street)
+    await user.type(screen.getByLabelText('Postal code'), home.postalCode)
+    await user.type(screen.getByLabelText('City'), home.city)
+    await user.type(screen.getByLabelText('Country'), home.country)
+  }
+  await user.click(screen.getByRole('button', { name: 'Complete purchase' }))
+}
+
 async function buyLamp(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('link', { name: 'Products' }))
   await user.click(await addButton())
@@ -244,14 +279,14 @@ test('the second purchase shows its discount before and after paying', async () 
   await buyLamp(user)
   const first = await screen.findByRole('region', { name: 'Summary' })
   expect(within(first).queryByText('5% off next purchase')).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: 'Complete purchase' }))
+  await pay(user)
   expect(await screen.findByText(/You have a discount waiting: 5% off next purchase/)).toBeVisible()
 
   await buyLamp(user)
   expect(await screen.findByText('5% off next purchase')).toBeVisible()
   expect(screen.getByText('-$5.00')).toBeVisible()
   expect(screen.getByText('You pay').nextSibling).toHaveTextContent('$95.00')
-  await user.click(screen.getByRole('button', { name: 'Complete purchase' }))
+  await pay(user)
 
   await waitFor(() => expect(screen.getAllByText('Total').map((total) => total.nextSibling?.textContent)).toEqual(['$95.00', '$100.00']))
   const dates = screen.getAllByText(/^Dec 2\d, 2026/)
@@ -286,7 +321,7 @@ test('an abandoned basket keeps its items and can still be bought', async () => 
 
   expect(await screen.findByText(/no longer reserved/)).toBeVisible()
   await user.click(screen.getByRole('link', { name: 'Go to checkout' }))
-  await user.click(await screen.findByRole('button', { name: 'Complete purchase' }))
+  await pay(user)
 
   expect(await screen.findByText(/Purchase complete/)).toBeVisible()
 })
@@ -312,7 +347,7 @@ test('an abandoned basket can be bought after taking only what is left', async (
 
   await user.click(fewer())
   await user.click(await screen.findByRole('link', { name: 'Go to checkout' }))
-  await user.click(await screen.findByRole('button', { name: 'Complete purchase' }))
+  await pay(user)
 
   expect(await screen.findByText(/Purchase complete/)).toBeVisible()
   expect(api.orders[0].quantity).toBe(1)
@@ -409,11 +444,12 @@ test('a price that changes during checkout is shown before anything is bought', 
   expect((await screen.findByText('You pay')).nextSibling).toHaveTextContent('$200.00')
   api.products[0].price = 150
 
-  await user.click(screen.getByRole('button', { name: 'Complete purchase' }))
+  await pay(user)
 
   expect(await screen.findByRole('alert')).toHaveTextContent('The total has changed. Nothing was bought.')
   await waitFor(() => expect(screen.getByText('You pay').nextSibling).toHaveTextContent('$300.00'))
-  await user.click(screen.getByRole('button', { name: 'Complete purchase' }))
+  expect(screen.getByLabelText('Street and number')).toHaveValue(home.street)
+  await pay(user)
   expect(await screen.findByText(/Purchase complete/)).toBeVisible()
 })
 
@@ -528,7 +564,7 @@ test.each(['/basket', '/checkout', '/orders'])('%s asks a visitor to sign in and
 test('signing out leaves nothing behind for the next customer', async () => {
   const user = open('/')
   await buyLamp(user)
-  await user.click(await screen.findByRole('button', { name: 'Complete purchase' }))
+  await pay(user)
   await screen.findByText(/Purchase complete/)
   await user.click(screen.getByRole('link', { name: 'Products' }))
   await user.click(await addButton())
@@ -986,4 +1022,89 @@ test.each([null, sara.email])('nobody else is asked to confirm an email: %s', as
   await addButton()
 
   expect(screen.queryByRole('button', { name: 'Send it again' })).not.toBeInTheDocument()
+})
+
+test('checkout asks where to send the order, and remembers it for the next one', async () => {
+  fillBasket(1)
+  const user = open('/checkout')
+  await user.click(await screen.findByRole('button', { name: 'Complete purchase' }))
+  expect(api.orders).toEqual([]) // the browser asks for the empty fields
+
+  await pay(user)
+  expect(await screen.findByText(/Purchase complete/)).toBeVisible()
+  expect(api.orders[0].address).toEqual(home)
+
+  await buyLamp(user)
+  expect(await screen.findByLabelText('Name')).toHaveValue(home.name)
+  await user.clear(screen.getByLabelText('City'))
+  await user.type(screen.getByLabelText('City'), 'Toronto')
+  await pay(user)
+  await waitFor(() => expect(api.orders[1]?.address).toEqual({ ...home, city: 'Toronto' }))
+
+  await buyLamp(user)
+  expect(await screen.findByLabelText('City')).toHaveValue('Toronto')
+})
+
+/** Orders of one lamp each, the oldest first. */
+function addOrders(...orders: Partial<FakeApi['orders'][number]>[]) {
+  api.orders = orders.map((order, n) => ({
+    id: `order-${n}`,
+    owner: sara.email,
+    createdAt: `2026-12-2${n}T12:00:00Z`,
+    quantity: 1,
+    totalPrice: 100,
+    address: home,
+    shippedAt: null,
+    ...order,
+  }))
+}
+
+test('an older order without an address does not stop a purchase', async () => {
+  addOrders({ address: null, shippedAt: '2026-12-20T12:00:00Z' })
+  fillBasket(1)
+  const user = open('/checkout')
+  expect(await screen.findByLabelText('Name')).toHaveValue('')
+  await pay(user)
+  expect(await screen.findByText(/Purchase complete/)).toBeVisible()
+})
+
+test('customers see whether an order is shipped', async () => {
+  addOrders({ address: null, shippedAt: '2026-12-24T12:00:00Z' }, {})
+  open('/orders')
+
+  const [newer, older] = await screen.findAllByRole('listitem')
+  expect(within(newer).getByText('Preparing')).toBeVisible()
+  expect(within(older).getByText(/^Shipped Dec 24, 2026/)).toBeVisible()
+  expect(within(newer).getByText('To Sara Miller, 12 Lake Road, K1A 0B1 Ottawa, Canada')).toBeVisible()
+  expect(within(older).queryByText(/^To /)).not.toBeInTheDocument()
+})
+
+test('the admin ships the orders of all customers', async () => {
+  addOrders({}, { owner: omar.email, address: { ...home, name: 'Omar Haddad' }, quantity: 2 }, { shippedAt: '2026-12-23T12:00:00Z' })
+  const user = manage()
+  await user.click(await screen.findByRole('link', { name: 'Orders to send' }))
+
+  const [first, second, ...others] = await screen.findAllByRole('listitem')
+  expect(others).toEqual([])
+  expect(within(first).getByText('Sara Miller')).toBeVisible()
+  expect(within(second).getByText('Omar Haddad')).toBeVisible()
+  expect(within(second).getByText('K1A 0B1 Ottawa')).toBeVisible()
+  expect(within(second).getByText('2 × Lamp')).toBeVisible()
+
+  await user.click(within(second).getByRole('button', { name: 'Mark order order-1 as shipped' }))
+  expect(await screen.findByText('Order order-1 is marked as shipped.')).toBeVisible()
+  await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1))
+
+  api.failNext = { status: 400, detail: 'This order is already shipped.' }
+  await user.click(screen.getByRole('button', { name: 'Mark order order-0 as shipped' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('This order is already shipped.')
+
+  await user.click(screen.getByRole('button', { name: 'Mark order order-0 as shipped' }))
+  expect(await screen.findByText('There is nothing to send.')).toBeVisible()
+})
+
+test('a customer can not open the orders to send', async () => {
+  addOrders({ owner: omar.email })
+  open('/manage/orders')
+  expect(await screen.findByText('Only an admin can open this page.')).toBeVisible()
 })

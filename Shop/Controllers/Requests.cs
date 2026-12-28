@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using Shop.Domain.ValueObjects;
 
 namespace Shop.Controllers;
 
@@ -51,4 +52,17 @@ public record AddBasketItemRequest(
 /// <summary>The new number, not a change.</summary>
 public record ChangeQuantityRequest([property: JsonRequired] int Quantity);
 
-public record CheckoutRequest([property: JsonRequired] Guid BasketId, decimal? ExpectedTotal = null);
+public record CheckoutRequest(
+    [property: JsonRequired] Guid BasketId,
+    [property: JsonRequired] AddressRequest Address,
+    decimal? ExpectedTotal = null);
+
+public record AddressRequest(
+    [property: JsonRequired] [Required(ErrorMessage = "Enter a name.")] string Name,
+    [property: JsonRequired] [Required(ErrorMessage = "Enter a street.")] string Street,
+    [property: JsonRequired] [Required(ErrorMessage = "Enter a postal code.")] string PostalCode,
+    [property: JsonRequired] [Required(ErrorMessage = "Enter a city.")] string City,
+    [property: JsonRequired] [Required(ErrorMessage = "Enter a country.")] string Country)
+{
+    public Address ToAddress() => new(Name, Street, PostalCode, City, Country);
+}

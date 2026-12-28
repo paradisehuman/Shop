@@ -105,11 +105,46 @@ const OrdersQuery = graphql(`
       id
       createdAt
       totalPrice
+      shippedAt
+      address {
+        name
+        street
+        postalCode
+        city
+        country
+      }
       items {
         productId
         productTitle
         unitPrice
         quantity
+      }
+    }
+  }
+`)
+
+const OrdersToShipQuery = graphql(`
+  query OrdersToShip($after: String) {
+    ordersToShip(first: 24, after: $after) {
+      nodes {
+        id
+        createdAt
+        address {
+          name
+          street
+          postalCode
+          city
+          country
+        }
+        items {
+          productId
+          productTitle
+          quantity
+        }
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
       }
     }
   }
@@ -169,6 +204,22 @@ export function useAllProducts() {
       const { allProducts } = await query(AllProductsQuery, { after: pageParam })
       const next = allProducts?.pageInfo.hasNextPage ? allProducts.pageInfo.endCursor : null
       return { products: allProducts?.nodes ?? [], next }
+    },
+    initialPageParam: null as string | null | undefined,
+    getNextPageParam: (page) => page.next,
+    enabled: !!me?.isAdmin,
+  })
+}
+
+/** What the shop still has to send, for all customers. Only the admin can read it. */
+export function useOrdersToShip() {
+  const { data: me } = useMe()
+  return useInfiniteQuery({
+    queryKey: ['ordersToShip', me?.email],
+    queryFn: async ({ pageParam }) => {
+      const { ordersToShip } = await query(OrdersToShipQuery, { after: pageParam })
+      const next = ordersToShip?.pageInfo.hasNextPage ? ordersToShip.pageInfo.endCursor : null
+      return { orders: ordersToShip?.nodes ?? [], next }
     },
     initialPageParam: null as string | null | undefined,
     getNextPageParam: (page) => page.next,
@@ -265,9 +316,17 @@ export const useChangeQuantity = () =>
     await change('PUT', `/api/Basket/${basketId}/items/${productId}`, { quantity })
   })
 
+export type Address = { name: string; street: string; postalCode: string; city: string; country: string }
+
 export const useCheckout = () =>
-  useChange(async (purchase: { basketId: string; expectedTotal: number }) => {
+  useChange(async (purchase: { basketId: string; address: Address; expectedTotal: number }) => {
     await change('POST', '/checkout', purchase)
+  })
+
+/** Marks an order as shipped. The number is only for the message on the page. */
+export const useShip = () =>
+  useChange(async ({ id }: { id: string; number: string }) => {
+    await change('POST', `/api/Order/${id}/ship`)
   })
 
 export const useAddSampleProducts = () =>

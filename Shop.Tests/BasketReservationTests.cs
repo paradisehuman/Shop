@@ -90,7 +90,7 @@ public class BasketReservationTests
     {
         var product = await CreateProductAsync("Lamp", 10);
         var basket = await CreateBasketAsync((product, 4));
-        await _checkout.CheckoutAsync(basket, _customer);
+        await _checkout.CheckoutAsync(basket, _customer, TestAddress.Home);
 
         await _baskets.ReleaseInactiveBasketAsync(basket, Later);
 
@@ -136,7 +136,7 @@ public class BasketReservationTests
         await CreateBasketAsync();
         var released = await CreateBasketAsync((product, 1));
         await _baskets.ReleaseInactiveBasketAsync(released, Later);
-        await _checkout.CheckoutAsync(await CreateBasketAsync((product, 1)), _customer);
+        await _checkout.CheckoutAsync(await CreateBasketAsync((product, 1)), _customer, TestAddress.Home);
         var abandoned = await CreateBasketAsync((product, 1));
 
         (await _basketRepository.GetInactiveIdsAsync(Later)).Should().Equal(abandoned);
@@ -151,7 +151,7 @@ public class BasketReservationTests
         var saves = 0;
         _db.SavedChanges += (_, _) => saves++;
 
-        await _checkout.CheckoutAsync(basket, _customer);
+        await _checkout.CheckoutAsync(basket, _customer, TestAddress.Home);
 
         saves.Should().Be(1);
         (await StockAsync(product)).Should().Be(6);
@@ -167,7 +167,7 @@ public class BasketReservationTests
         var basket = await CreateReleasedBasketAsync((lamp, 2), (mug, 1), (plate, 1));
         await CreateBasketAsync((lamp, 1), (mug, 1));
 
-        var act = () => _checkout.CheckoutAsync(basket, _customer);
+        var act = () => _checkout.CheckoutAsync(basket, _customer, TestAddress.Home);
 
         (await act.Should().ThrowAsync<BusinessRuleException>()).Which.Message.Should()
             .Contain("Lamp (1 left)").And.Contain("Mug (sold out)").And.NotContain("Plate");

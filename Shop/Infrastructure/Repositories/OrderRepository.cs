@@ -17,6 +17,16 @@ public class OrderRepository(ShopDbContext dbContext) : IOrderRepository
         return dbContext.Orders.AsNoTracking().Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id);
     }
 
+    public Task<Order?> FindAsync(Guid id)
+    {
+        return dbContext.Orders.FirstOrDefaultAsync(o => o.Id == id);
+    }
+
+    public Task SaveAsync(Order order)
+    {
+        return dbContext.SaveChangesAsync();
+    }
+
     public Task<List<Order>> GetByCustomerIdAsync(Guid customerId)
     {
         return dbContext.Orders.AsNoTracking()

@@ -24,7 +24,8 @@ public class AccessTests(ShopApiFactory factory) : ApiTestBase(factory)
             await Client.GetAsync($"/api/Basket/get-basket-total-price?basketId={basket}"),
             await CheckoutAsync(Client, basket),
             await Client.GetAsync("/api/Order"),
-            await Client.GetAsync($"/api/Order/{Guid.NewGuid()}")
+            await Client.GetAsync($"/api/Order/{Guid.NewGuid()}"),
+            await Client.PostAsync($"/api/Order/{Guid.NewGuid()}/ship", null)
         ];
 
         responses.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.Unauthorized);

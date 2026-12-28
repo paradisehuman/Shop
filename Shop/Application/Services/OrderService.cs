@@ -8,7 +8,7 @@ namespace Shop.Application.Services;
 
 public class OrderService(IOrderRepository orderRepository, ICustomerRepository customerRepository) : IOrderService
 {
-    public void CreateOrder(Basket? basket, Price? finalPrice)
+    public void CreateOrder(Basket? basket, Price? finalPrice, Address address)
     {
         if (basket == null)
         {
@@ -20,7 +20,7 @@ public class OrderService(IOrderRepository orderRepository, ICustomerRepository 
             throw new ArgumentException("FinalPrice is Null.");
         }
         
-        var order = new Order(basket.CustomerId, basket.Items, finalPrice);
+        var order = new Order(basket.CustomerId, basket.Items, finalPrice, address);
 
         orderRepository.Add(order);
     }
@@ -38,6 +38,13 @@ public class OrderService(IOrderRepository orderRepository, ICustomerRepository 
         if (!await customerRepository.ExistsAsync(customerId)) throw new NotFoundException("Customer not found.");
 
         return await orderRepository.GetByCustomerIdAsync(customerId);
+    }
+
+    public async Task ShipAsync(Guid id)
+    {
+        var order = await orderRepository.FindAsync(id) ?? throw new NotFoundException("Order not found.");
+        order.Ship();
+        await orderRepository.SaveAsync(order);
     }
 
     public Task<decimal> GetDiscountTotalAsync()

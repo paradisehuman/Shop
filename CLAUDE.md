@@ -44,7 +44,7 @@ The scoped `ShopDbContext` is the unit of work. Repository `SaveAsync` methods s
 
 An extra save in the middle of a use case would break this.
 
-`Product`, `Basket` and `Discount` have a shadow `RowVersion` for optimistic concurrency. `BasketRepository.SaveAsync` deliberately marks the basket as modified so that changes to its items are guarded too.
+`Product`, `Basket`, `Discount` and `Order` have a shadow `RowVersion` for optimistic concurrency. `BasketRepository.SaveAsync` deliberately marks the basket as modified so that changes to its items are guarded too.
 
 ### Abandoned baskets
 
@@ -66,6 +66,13 @@ Change the stock of a basket item only through `BasketItem.Reserve` and `Release
 
 A basket holds an item's price for as long as it holds its stock. Calculate with `BasketItem.UnitPrice`, never with `BasketItem.Price` or `Product.Price`: it is the held price while the item is reserved, and the product's price otherwise. Products are taken off sale and never deleted. Lists for customers must filter on `IsOnSale`.
 
+### Orders
+
+- What was bought never changes. Only `Order.Ship` changes an order, and `RowVersion` lets only one of several requests do it.
+- `Address` is personal data. Events about orders carry only the ID, so that it gets into no event, log or trace.
+- Orders from before the shop asked for an address have none, and count as shipped.
+- `ordersToShip` is the only place that shows other customers' orders, and only to the admin.
+
 ### Accounts
 
 ASP.NET Core Identity, in `Infrastructure/Identity`. An `Account` belongs to one `Customer`, and the domain knows only the customer.
@@ -81,7 +88,7 @@ ASP.NET Core Identity, in `Infrastructure/Identity`. An `Account` belongs to one
 
 An email is a row in `Emails`, saved with the change it belongs to. `EmailBackgroundService` runs `EmailSender`, which sends it and deletes the row. Never send one directly from a request or a consumer: the email server may be down.
 
-- `OrderEmails` writes one for every order, and only to a confirmed address. It must show the same number, items, discount and total as the page with the orders.
+- `OrderEmails` writes one for every order and another when it is shipped, and only to a confirmed address. It must show the same number, items, discount and total as the page with the orders.
 - `AccountEmails` writes the emails with links. `TakeTurnAsync` allows one of each kind every five minutes, also for requests at the same time. Only it may change `ConfirmationWrittenAt` and `PasswordResetWrittenAt`, and `SaveChanges` ignores them, because Identity always saves the whole account.
 - Links use `Email:ShopUrl`, never the host of the request, and carry their token after a `#`, which no server sees.
 - Emails to an unconfirmed address must not contain anything that a visitor typed, such as the first name, and nothing private.
@@ -150,6 +157,7 @@ Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain
 - The admin's changes to products all go through `useChangeProduct`, so the "Manage" page has one result to show at a time.
 - Each `BasketLine` has its own `useChangeQuantity`, so that quick clicks add up and an error shows next to its item. It sends the new number, never a change.
 - Pages behind an emailed link read it with `useEmailedLink` and act only after a click, because some email programs open links by themselves.
+- The checkout form keeps the typed address in `Checkout`, because the form is hidden while a purchase runs and must come back filled in.
 - `afterDiscount` in `money.ts` must round like the stored order total.
 - The colours are at the top of `styles.css`, each with a light and a dark value. `--accent` is only for things people can click.
 - A product's background comes from its title (`tileOf` in `tile.ts`) and has navy on top in dark mode too. Show products with `ProductPicture`, so that they look the same everywhere.
