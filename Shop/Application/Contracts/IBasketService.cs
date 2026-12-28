@@ -7,6 +7,8 @@ public interface IBasketService
 {
     Task<Guid> CreateBasketAsync(Guid customerId);
     Task AddItemToBasketAsync(Guid basketId, Guid customerId, Guid productId, int quantity);
+    /// <summary>Sets how many of an item are in the basket. Sending the same number again changes nothing.</summary>
+    Task ChangeQuantityAsync(Guid basketId, Guid customerId, Guid productId, int quantity);
     Task RemoveItemFromBasketAsync(Guid basketId, Guid customerId, Guid productId);
     /// <summary>
     /// Takes the stock of released items again, or throws if some are short.

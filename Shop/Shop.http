@@ -53,6 +53,12 @@ Content-Type: application/json
 
 { "basketId": "{{basketId}}", "productId": "{{productId}}", "quantity": 2 }
 
+### Change how many of an item are in the basket. This is the new number, and the request above adds to it.
+PUT {{host}}/api/Basket/{{basketId}}/items/{{productId}}
+Content-Type: application/json
+
+{ "quantity": 1 }
+
 ### Check out
 POST {{host}}/checkout
 Content-Type: application/json

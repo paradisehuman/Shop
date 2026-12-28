@@ -19,6 +19,7 @@ public class AccessTests(ShopApiFactory factory) : ApiTestBase(factory)
         [
             await Client.PostAsync("/api/Basket", null),
             await AddItemAsync(Client, basket, product, 1),
+            await ChangeQuantityAsync(Client, basket, product, 1),
             await Client.DeleteAsync($"/api/Basket?basketId={basket}&productId={product}"),
             await Client.GetAsync($"/api/Basket/get-basket-total-price?basketId={basket}"),
             await CheckoutAsync(Client, basket),
@@ -55,6 +56,7 @@ public class AccessTests(ShopApiFactory factory) : ApiTestBase(factory)
 
         const string message = "Basket not found.";
         await ExpectErrorAsync(await AddItemAsync(other, basket, product, 1), 404, message);
+        await ExpectErrorAsync(await ChangeQuantityAsync(other, basket, product, 1), 404, message);
         await ExpectErrorAsync(await other.DeleteAsync($"/api/Basket?basketId={basket}&productId={product}"), 404, message);
         await ExpectErrorAsync(await other.GetAsync($"/api/Basket/get-basket-total-price?basketId={basket}"), 404, message);
         await ExpectErrorAsync(await CheckoutAsync(other, basket), 404, message);

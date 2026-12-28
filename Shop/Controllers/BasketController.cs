@@ -24,6 +24,13 @@ public class BasketController(IBasketService basketService) : ControllerBase
         return Ok();
     }
     
+    [HttpPut("{basketId:guid}/items/{productId:guid}")]
+    public async Task<IActionResult> ChangeQuantity(Guid basketId, Guid productId, ChangeQuantityRequest request)
+    {
+        await basketService.ChangeQuantityAsync(basketId, User.GetCustomerId(), productId, request.Quantity);
+        return Ok();
+    }
+
     [HttpDelete]
     public async Task<IActionResult> RemoveItemFromBasket(Guid basketId, Guid productId)
     {

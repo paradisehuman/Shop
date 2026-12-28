@@ -1,4 +1,3 @@
-using Shop.Domain.Exceptions;
 using System.Text.Json.Serialization;
 using Shop.Domain.ValueObjects;
 
@@ -57,16 +56,11 @@ public class BasketItem
     // A copy, because EF Core cannot track one Price instance for both the product and the item.
     private void HoldTodaysPrice() => Price = new Price(Product.Price.Value);
 
+    /// <summary>Returns the stock of a reserved item, and keeps the price of the rest.</summary>
     public void DecreaseQuantity(int amount)
     {
-        if (Quantity - amount > 0)
-        {
-            Quantity -= amount;
-        }
-        else
-        {
-            throw new BusinessRuleException("Cannot decrease quantity below zero.");
-        }
+        if (IsReserved) Product.Stock.IncreaseStock(amount);
+        Quantity -= amount;
     }
 }
 

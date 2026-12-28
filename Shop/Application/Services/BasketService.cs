@@ -48,6 +48,16 @@ public class BasketService(
         await basketRepository.SaveAsync(basket);
     }
 
+    public async Task ChangeQuantityAsync(Guid basketId, Guid customerId, Guid productId, int quantity)
+    {
+        var basket = GetBasket(basketId, customerId);
+
+        basket.ChangeQuantity(productId, quantity);
+
+        // Saves the basket and the stock together.
+        await basketRepository.SaveAsync(basket);
+    }
+
     public async Task RemoveItemFromBasketAsync(Guid basketId, Guid customerId, Guid productId)
     {
         var basket = GetBasket(basketId, customerId);

@@ -39,7 +39,7 @@ One project, `Shop`, layered by folder: `Controllers` → `Application/Services`
 
 The scoped `ShopDbContext` is the unit of work. Repository `SaveAsync` methods save *everything* tracked, not just their argument, while `Add` methods (orders, discounts) only track. Use cases rely on this to be atomic:
 
-- Adding or removing a basket item changes the basket and the product's stock, then saves once through the basket repository.
+- Adding, changing or removing a basket item changes the basket and the product's stock, then saves once through the basket repository.
 - Checkout takes the stock of released items again, applies the customer's active discount, adds the order, completes the basket and creates the next 5% discount, all saved by the one `SaveAsync` in `BasketService.CompletePurchase`.
 
 An extra save in the middle of a use case would break this.
@@ -50,7 +50,7 @@ An extra save in the middle of a use case would break this.
 
 `BasketReleaseBackgroundService` returns the stock of baskets with no changes for `BasketReservation:Duration`, one scope and one save per basket. The items stay in the basket with `IsReserved` false until the customer adds more of them or checks out.
 
-Change the stock of a basket item only through `BasketItem.Reserve` and `Release`, which keep `IsReserved` in step. Returning the stock of a released item directly would count it twice.
+Change the stock of a basket item only through `BasketItem.Reserve` and `Release`, which keep `IsReserved` in step, and its quantity through `Basket.ChangeQuantity`. Returning the stock of a released item directly would count it twice.
 
 ### Prices
 
@@ -105,6 +105,7 @@ Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain
 - Hooks for a customer's own data use `useMine`, which puts the email in the query key, so a customer never sees the last one's data. Pages that need a sign-in go inside `SignedInOnly` in `App.tsx`, and pages for the admin inside `AdminOnly` too.
 - The browser calls `/backend/...`, which Vite (development) and nginx (compose) forward to the API without the prefix. The prefix keeps the UI's `/checkout` page apart from the API's `/checkout`.
 - The admin's changes to products all go through `useChangeProduct`, so the "Manage" page has one result to show at a time.
+- Each `BasketLine` has its own `useChangeQuantity`, so that quick clicks add up and an error shows next to its item. It sends the new number, never a change.
 - `afterDiscount` in `money.ts` must round like the stored order total.
 - The colours are at the top of `styles.css`, each with a light and a dark value. `--accent` is only for things people can click.
 - A product's background comes from its title (`tileOf` in `tile.ts`) and has navy on top in dark mode too. Show products with `ProductPicture`, so that they look the same everywhere.

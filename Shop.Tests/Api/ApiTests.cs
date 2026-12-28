@@ -48,6 +48,48 @@ public class ApiTests(ShopApiFactory factory) : ApiTestBase(factory)
     }
 
     [Fact]
+    public async Task ChangingAQuantity_Should_SetTheNumber()
+    {
+        var product = await CreateProductAsync(price: 10m, stock: 5);
+        var customer = await CreateCustomerAsync();
+        var basket = await CreateBasketAsync(customer);
+        await AddItemAsync(customer, basket, product, 1);
+
+        (await ChangeQuantityAsync(customer, basket, product, 4)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await StockAsync(product)).Should().Be(1);
+        await ExpectErrorAsync(await ChangeQuantityAsync(customer, basket, product, 6), 400, "You can have at most 5 of Product.");
+        (await ChangeQuantityAsync(customer, basket, product, 2)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await StockAsync(product)).Should().Be(3);
+        (await customer.GetFromJsonAsync<decimal>($"/api/Basket/get-basket-total-price?basketId={basket}")).Should().Be(20m);
+    }
+
+    [Fact]
+    public async Task TheSameQuantityManyTimesAtOnce_Should_CountOnce()
+    {
+        var product = await CreateProductAsync(price: 10m, stock: 50);
+        var customer = await CreateCustomerAsync();
+        var basket = await CreateBasketAsync(customer);
+        await AddItemAsync(customer, basket, product, 1);
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 15).Select(_ => ChangeQuantityAsync(customer, basket, product, 4)));
+
+        responses.Select(r => r.StatusCode).Should().Contain(HttpStatusCode.OK)
+            .And.BeSubsetOf([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        (await StockAsync(product)).Should().Be(46);
+    }
+
+    [Fact]
+    public async Task ChangingAQuantity_Should_NeedANumber()
+    {
+        var customer = await CreateCustomerAsync();
+
+        var response = await customer.PutAsJsonAsync($"/api/Basket/{Guid.NewGuid()}/items/{Guid.NewGuid()}", new { });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task UnknownIds_Should_Return404()
     {
         var unknown = Guid.NewGuid();
@@ -56,6 +98,7 @@ public class ApiTests(ShopApiFactory factory) : ApiTestBase(factory)
 
         await ExpectErrorAsync(await customer.GetAsync($"/api/Order/{unknown}"), 404, "Order not found.");
         await ExpectErrorAsync(await AddItemAsync(customer, basket, unknown, 1), 404, "Product not found.");
+        await ExpectErrorAsync(await ChangeQuantityAsync(customer, basket, unknown, 1), 404, "Item not found in the basket.");
         await ExpectErrorAsync(await CheckoutAsync(customer, unknown), 404, "Basket not found.");
     }
 
