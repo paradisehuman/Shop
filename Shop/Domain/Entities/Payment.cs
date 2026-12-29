@@ -94,10 +94,22 @@ public class Payment : IAggregateRoot, IHasDomainEvents
     public void Refuse()
     {
         Expect(PaymentStatus.Open, PaymentStatus.NotPaid);
-        Status = PaymentStatus.Returning;
         Address = null;
-        ReturningSince = NextTryOn = DateTimeOffset.UtcNow;
+        StartReturning();
         _domainEvents.Add(new PaymentRefusedEvent(this));
+    }
+
+    /// <summary>Only Order.Cancel calls this. It raises no event, because the one about the order is enough.</summary>
+    public void ReturnForCancelledOrder()
+    {
+        Expect(PaymentStatus.Completed);
+        StartReturning();
+    }
+
+    private void StartReturning()
+    {
+        Status = PaymentStatus.Returning;
+        ReturningSince = NextTryOn = DateTimeOffset.UtcNow;
     }
 
     /// <summary>Waits as long as it has waited so far, within limits.</summary>

@@ -12,6 +12,9 @@ public class TestPayments : IPaymentProvider
     public bool IsDown { get; set; }
     public bool IsHanging { get; set; }
 
+    /// <summary>The provider has a problem with this payment alone.</summary>
+    public Guid? Broken { get; set; }
+
     /// <summary>How often the shop has asked for anything.</summary>
     public int Requests { get; private set; }
 
@@ -36,7 +39,7 @@ public class TestPayments : IPaymentProvider
 
     public Task<ProviderPayment?> CloseAsync(Guid id)
     {
-        Answer();
+        Answer(id);
         if (_payments.GetValueOrDefault(id) is { State: ProviderPaymentState.Open } open)
             Set(id, open with { State = ProviderPaymentState.Closed });
         return Task.FromResult(_payments.GetValueOrDefault(id));
@@ -44,7 +47,7 @@ public class TestPayments : IPaymentProvider
 
     public Task RefundAsync(Guid id)
     {
-        Answer();
+        Answer(id);
         return _payments.GetValueOrDefault(id)?.State == ProviderPaymentState.Paid
             ? Task.CompletedTask
             : throw new InvalidOperationException("Not paid.");
@@ -58,9 +61,9 @@ public class TestPayments : IPaymentProvider
         return false;
     }
 
-    private void Answer()
+    private void Answer(Guid? id = null)
     {
         Requests++;
-        if (IsDown) throw new PaymentUnavailableException();
+        if (IsDown || (id is not null && id == Broken)) throw new PaymentUnavailableException();
     }
 }

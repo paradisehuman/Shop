@@ -47,7 +47,7 @@ public class OrderService(
         // Every purchase gives one discount. If this one also used one, the waiting discount takes its place.
         if (!order.UsedDiscount) discountRepository.GetActiveByCustomerId(order.CustomerId)?.TakeBack();
 
-        // Saves the order, the stock and the discount together.
+        // Saves the order, the payment, the stock and the discount together. A background job then sends the money back.
         await orderRepository.SaveAsync(order);
     }
 

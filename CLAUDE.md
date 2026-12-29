@@ -77,7 +77,8 @@ Checkout saves an open `Payment`, asks the provider for a page and returns its a
 - The payment drops its address as soon as the order has it or the money goes back.
 - `ReturnMoneyAsync` may ask for the same refund twice, and the provider gives it once. A new provider must do that too, and must return the same page for the same payment.
 - `fake-payments` shares no code with the shop and learns nothing about the customer.
-- Cancelling a paid order doesn't refund it yet. That is the second part of the design.
+- `Order.Cancel` moves the payment to `Returning`, and nothing calls the provider in that request. The payment must be loaded with the order: a missing one looks like an order without a payment, and the money would stay. `OrderRepository.FindAsync` loads it.
+- `PaymentBackgroundService` ends its round only if the provider doesn't answer at all. A problem with one payment must not hold up the others.
 
 ### Cleanup
 
@@ -104,7 +105,7 @@ A basket holds an item's price for as long as it holds its stock. Calculate with
 ### Orders
 
 - What was bought never changes. Only `Order.Ship` and `Order.Cancel` change an order. They exclude each other, and `RowVersion` lets only one of several requests succeed.
-- `OrderService.CancelAsync` cancels, returns the stock and takes back the waiting discount in one save. A discount waits exactly if one purchase without a discount is left, and `CancellingTests` checks this for many sequences.
+- `OrderService.CancelAsync` cancels, returns the stock, marks the money to go back and takes back the waiting discount in one save. A discount waits exactly if one purchase without a discount is left, and `CancellingTests` checks this for many sequences.
 - Use `Order.UsedDiscount` to ask whether an order had a discount, never the prices: 5% of a few cents rounds to nothing.
 - `Order.Payment` is null for free orders and those from before the shop took payments.
 - Leave out cancelled orders wherever sales or discounts are added up.
@@ -199,7 +200,7 @@ Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain
 - On the page with the products, only the last change shows its result, whether it was an item for the basket or a reminder (`last` in `ProductsPage`).
 - Each `BasketLine` has its own `useChangeQuantity`, so that quick clicks add up and an error shows next to its item. It sends the new number, never a change.
 - Pages behind an emailed link read it with `useEmailedLink` and act only after a click, because some email programs open links by themselves.
-- An order changes only through `useChangeOrder`, one per page. `CancelOrder` in `orders.tsx` asks before it cancels, and says so if the waiting discount goes too.
+- An order changes only through `useChangeOrder`, one per page. `CancelOrder` in `orders.tsx` asks before it cancels, and says what happens to the money and the waiting discount.
 - The checkout form keeps the typed address in `Checkout`, because the form is hidden while a purchase runs and must come back filled in. After an unpaid payment it reads the address from there by its ID. Never put an address into the browser's history, where the next customer could go back to it.
 - The payment page is another site. Leave with `leaveTo`, which also reloads a page that the browser's "Back" restores as it was left. Customers come back to `/payment/:id`, which asks the shop how the payment ended and leads on.
 - While `basket.payment` is there, show `OpenPayment` and nothing that changes the basket. The page keeps the changes `checkout` and `stop` and shows their errors, because `OpenPayment` disappears with the payment.

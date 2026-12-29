@@ -4,6 +4,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Shop.Controllers;
+using Shop.Domain.Enums;
 
 namespace Shop.Tests.Api;
 
@@ -29,6 +30,33 @@ public class CancellingTests(ShopApiFactory factory) : ApiTestBase(factory)
         shown.GetProperty("orders")[0].GetProperty("shippedAt").ValueKind.Should().Be(JsonValueKind.Null);
         shown.GetProperty("orders")[0].GetProperty("usedDiscount").GetBoolean().Should().BeFalse();
         await ExpectErrorAsync(await CancelAsync(customer, order), 400, "This order is already cancelled.");
+    }
+
+    [Fact]
+    public async Task Cancelling_Should_ReturnTheMoney_AlsoAfterTheProviderWasDown()
+    {
+        var customer = await CreateCustomerAsync();
+        var order = await OrderAsync(customer, await CreateProductAsync(price: 10m, stock: 5), 2);
+        var payment = await Factory.QueryAsync(db => db.Orders.Where(o => o.Id == order).Select(o => o.Payment!.Id).SingleAsync());
+        await Factory.Payments.StopAsync();
+        try
+        {
+            (await CancelAsync(customer, order)).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await ShownPaymentAsync(customer)).Should().Be(("RETURNING", 20m));
+        }
+        finally
+        {
+            await Factory.Payments.StartAsync();
+        }
+
+        await Factory.QueryAsync(db => db.Payments.Where(p => p.Id == payment)
+            .ExecuteUpdateAsync(set => set.SetProperty(p => p.NextTryOn, DateTimeOffset.UtcNow))); // or it waits a minute
+
+        await WaitUntilAsync(async () => await ShownPaymentAsync(customer) == ("RETURNED", 20m));
+        using var provider = Factory.Payments.CreateClient();
+        (await provider.GetStringAsync($"/payments/{payment}")).Should().Contain("\"isRefunded\":true");
+        // That list is for payments that never became an order.
+        (await QueryAsync(customer, "{ returnedPayments { id } }")).GetProperty("returnedPayments").GetArrayLength().Should().Be(0);
     }
 
     [Fact]
@@ -96,6 +124,8 @@ public class CancellingTests(ShopApiFactory factory) : ApiTestBase(factory)
             var saved = (await customer.GetFromJsonAsync<OrderResponse>($"/api/Order/{order}"))!;
             (saved.CancelledAt is null).Should().Be(saved.ShippedAt is not null);
             (await StockAsync(product)).Should().Be(saved.CancelledAt is null ? stock - 1 : stock);
+            var payment = await Factory.QueryAsync(db => db.Orders.Where(o => o.Id == order).Select(o => o.Payment!.Status).SingleAsync());
+            (payment == PaymentStatus.Completed).Should().Be(saved.CancelledAt is null);
         }
     }
 
@@ -136,6 +166,12 @@ public class CancellingTests(ShopApiFactory factory) : ApiTestBase(factory)
 
             customer = await CreateCustomerAsync();
         }
+    }
+
+    private static async Task<(string?, decimal)> ShownPaymentAsync(HttpClient customer)
+    {
+        var payment = (await QueryAsync(customer, "{ orders { payment { status amount } } }")).GetProperty("orders")[0].GetProperty("payment");
+        return (payment.GetProperty("status").GetString(), payment.GetProperty("amount").GetDecimal());
     }
 
     private static async Task<Guid> OrderAsync(HttpClient customer, Guid product, int quantity)

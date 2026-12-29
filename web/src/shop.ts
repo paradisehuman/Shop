@@ -153,6 +153,7 @@ const OrdersQuery = graphql(`
       usedDiscount
       payment {
         status
+        amount
       }
       address {
         name
@@ -177,6 +178,9 @@ const OrdersToShipQuery = graphql(`
       nodes {
         id
         createdAt
+        payment {
+          amount
+        }
         address {
           name
           street

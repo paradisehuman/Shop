@@ -6,7 +6,7 @@ using Shop.Infrastructure.Options;
 
 namespace Shop.Infrastructure.Payments;
 
-/// <summary>Ends payments whose time is over, and sends money back that belongs to no order.</summary>
+/// <summary>Ends payments whose time is over, and sends money back that belongs to no order or to a cancelled one.</summary>
 public class PaymentBackgroundService(
     IServiceScopeFactory scopeFactory,
     IOptions<PaymentOptions> options,
@@ -60,7 +60,8 @@ public class PaymentBackgroundService(
             }
             catch (PaymentUnavailableException)
             {
-                return false; // the reason is already in the log
+                // The reason is already in the log. If the provider still answers, only this payment has a problem.
+                if (!await IsProviderAnsweringAsync(stoppingToken)) return false;
             }
             catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
             {
@@ -69,5 +70,11 @@ public class PaymentBackgroundService(
         }
 
         return true;
+    }
+
+    private async Task<bool> IsProviderAnsweringAsync(CancellationToken stoppingToken)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IPaymentProvider>().AnswersAsync(stoppingToken);
     }
 }

@@ -1,4 +1,5 @@
 import { dateTime } from '../dates'
+import { money } from '../money'
 import { CancelOrder, numberOf, OrderChangeResult } from '../orders'
 import { useChangeOrder, useOrdersToShip } from '../shop'
 import { LoadError, Loading } from '../ui'
@@ -18,7 +19,7 @@ export function OrdersToShipPage() {
       {orders?.length === 0 && <p>There is nothing to send.</p>}
       {!!orders?.length && (
         <ul className="orders">
-          {orders.map(({ id, createdAt, address, items }) => {
+          {orders.map(({ id, createdAt, address, items, payment }) => {
             const number = numberOf(id)
             return (
               <li key={id} className="card">
@@ -55,7 +56,11 @@ export function OrdersToShipPage() {
                 >
                   Mark as shipped
                 </button>
-                <CancelOrder id={id} change={change} />
+                <CancelOrder
+                  id={id}
+                  note={payment ? `The customer gets ${money(payment.amount)} back.` : undefined}
+                  change={change}
+                />
               </li>
             )
           })}
