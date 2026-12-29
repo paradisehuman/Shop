@@ -1,4 +1,4 @@
-import { QueryCache, QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type Query, QueryCache, QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import { ApiError, change, query } from './api'
 import { graphql } from './gql'
@@ -265,8 +265,13 @@ export function useCheckedPayment(id: string) {
     queryFn: async () => {
       await change('POST', `/api/Payment/${id}/check`)
       const { payment } = await query(PaymentQuery, { id })
-      // The basket and the orders are different now. The next page must not show the old ones first.
-      if (payment?.status !== 'OPEN') await client.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'checkedPayment' })
+      if (payment?.status !== 'OPEN') {
+        // The basket and the orders are different now. The next page must not show the old ones first, so what is
+        // not on screen is forgotten: `invalidateQueries` reloads only the rest.
+        const others = { predicate: ({ queryKey }: Query) => queryKey[0] !== 'checkedPayment' }
+        client.removeQueries({ type: 'inactive', ...others })
+        await client.invalidateQueries(others)
+      }
       return payment ?? null
     },
     refetchInterval: ({ state }) => (state.data?.status === 'OPEN' ? 3000 : false),

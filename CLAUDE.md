@@ -204,6 +204,8 @@ Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain
 - The checkout form keeps the typed address in `Checkout`, because the form is hidden while a purchase runs and must come back filled in. After an unpaid payment it reads the address from there by its ID. Never put an address into the browser's history, where the next customer could go back to it.
 - The payment page is another site. Leave with `leaveTo`, which also reloads a page that the browser's "Back" restores as it was left. Customers come back to `/payment/:id`, which asks the shop how the payment ended and leads on.
 - While `basket.payment` is there, show `OpenPayment` and nothing that changes the basket. The page keeps the changes `checkout` and `stop` and shows their errors, because `OpenPayment` disappears with the payment.
+- The buttons of `OpenPayment` also stay while the browser leaves for the payment page. Nothing tells the shop if the page never loads.
+- `invalidateQueries` reloads only what is on screen and leaves old data for the next page. Where that page must not show it, as after a payment, remove the inactive queries first (`useCheckedPayment`).
 - `afterDiscount` in `money.ts` must round like the stored order total.
 - The colours are at the top of `styles.css`, each with a light and a dark value. `--accent` is only for things people can click.
 - A product's background comes from its title (`tileOf` in `tile.ts`) and has navy on top in dark mode too. Show products with `ProductPicture`, so that they look the same everywhere.

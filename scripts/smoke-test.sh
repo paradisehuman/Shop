@@ -121,14 +121,16 @@ expect_event() {
   exit 1
 }
 
-wait_for_api() {
+# Argument: an address that answers once its service is ready.
+wait_for() {
   for _ in $(seq 60); do
-    curl -fs -m 5 -o /dev/null "$base/health" && return
+    curl -fs -m 5 -o /dev/null "$1" && return
     sleep 1
   done
 }
 
-wait_for_api
+wait_for "$base/health"
+wait_for "$web/" # it starts after the API, and Docker doesn't wait until it answers
 expect "status of the health check" "$(status "$base/health")" 200
 call -o /dev/null "$base/swagger/v1/swagger.json"
 expect "status for a page of the UI" "$(status "$web/basket")" 200
@@ -288,7 +290,7 @@ expect "status for asking when it is back" "$(remind)" 400
 buy; expect "purchase total while RabbitMQ is down" "$total" 95
 earlier=$basket
 docker restart "$(container api)" >/dev/null
-wait_for_api
+wait_for "$base/health"
 buy; expect "purchase total after the API started without RabbitMQ" "$total" 95
 # Copy the waiting events, so each one is really delivered twice.
 query "INSERT INTO OutboxMessages (Type, Payload, OccurredOn) SELECT Type, Payload, OccurredOn FROM OutboxMessages"

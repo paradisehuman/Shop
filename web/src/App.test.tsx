@@ -338,6 +338,17 @@ function holdBack(path: string) {
   return answer
 }
 
+/** Holds back the list of orders until the returned function is called. */
+function holdBackOrders() {
+  let answer = () => {}
+  const waiting = new Promise<void>((resolve) => (answer = resolve))
+  vi.stubGlobal('fetch', async (...request: Parameters<typeof api.fetch>) => {
+    if (request[1].body?.includes('query Orders ')) await waiting
+    return api.fetch(...request)
+  })
+  return answer
+}
+
 function manage() {
   api.signedIn = admin.email
   return open('/manage')
@@ -1575,6 +1586,82 @@ test('stopping a payment that was just paid leads to the order', async () => {
   await user.click(await screen.findByRole('button', { name: 'Stop paying' }))
 
   expect(await screen.findByText(/Purchase complete/)).toBeVisible()
+})
+
+test('the old orders do not show next to a purchase that was just completed', async () => {
+  addOrders({})
+  addPayment({ atProvider: 'paid' })
+  const user = open('/orders')
+  await screen.findByRole('listitem') // the page has read the orders before
+  await user.click(screen.getByRole('link', { name: /^Basket/ }))
+  const answer = holdBackOrders()
+  await user.click(await screen.findByRole('button', { name: 'Stop paying' }))
+
+  expect(await screen.findByText(/Purchase complete/)).toBeVisible()
+  expect(screen.queryByRole('listitem')).not.toBeInTheDocument()
+
+  answer()
+  expect(await screen.findAllByRole('listitem')).toHaveLength(2)
+})
+
+test.each([
+  ['/basket', 'Continue paying'],
+  ['/checkout', 'Continue paying'],
+  ['/checkout', 'Pay $100.00'],
+])('%s: when the browser does not load the payment page after "%s", the customer can try again or stop', async (path, name) => {
+  if (name === 'Continue paying') addPayment()
+  else {
+    fillBasket(1)
+    addOrders({ usedDiscount: true, cancelledAt: '2026-12-24T12:00:00Z' }) // the form has its address
+  }
+  const user = open(path)
+  await user.click(await screen.findByRole('button', { name }))
+  const { url } = await sentToPay()
+
+  // In this test, the browser never leaves.
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Continue paying' })).toBeEnabled())
+  expect(screen.getByText('Taking you to the payment page…')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Continue paying' }))
+  await waitFor(() => expect(vi.mocked(leaveTo).mock.calls).toEqual([[url], [url]]))
+  expect(api.payments).toHaveLength(1)
+
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Stop paying' })).toBeEnabled())
+  await user.click(screen.getByRole('button', { name: 'Stop paying' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop paying' })).not.toBeInTheDocument())
+  expect(screen.queryByText('Taking you to the payment page…')).not.toBeInTheDocument()
+  expect(api.payments[0].status).toBe('NOT_PAID')
+})
+
+test.each(['/basket', '/checkout'])('%s keeps the open payment in place while it continues', async (path) => {
+  addPayment()
+  const user = open(path)
+  const button = await screen.findByRole('button', { name: 'Continue paying' })
+  const answer = holdBack('/backend/checkout')
+  await user.click(button)
+
+  expect(await screen.findByText('Taking you to the payment page…')).toBeVisible()
+  expect(button).toBeVisible()
+  expect(button).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Stop paying' })).toBeDisabled()
+  answer()
+  await sentToPay()
+})
+
+test('the checkout does not say that it is leaving when the payment is over by now', async () => {
+  fillBasket(1)
+  const user = open('/checkout')
+  await startPaying(user)
+  const payment = await sentToPay()
+  await screen.findByRole('button', { name: 'Stop paying' })
+
+  // The browser stayed here, and the time to pay is over when the customer looks at this page again.
+  payment.status = 'NOT_PAID'
+  api.baskets['basket-0'].status = 'ACTIVE'
+  fireEvent(window, new Event('visibilitychange'))
+
+  expect(await screen.findByRole('button', { name: 'Pay $100.00' })).toBeEnabled()
+  expect(screen.getByLabelText('Name')).toHaveValue(home.name)
+  expect(screen.queryByText('Taking you to the payment page…')).not.toBeInTheDocument()
 })
 
 test.each(['/basket', '/checkout'])('%s says why a payment that is over can not continue', async (path) => {
