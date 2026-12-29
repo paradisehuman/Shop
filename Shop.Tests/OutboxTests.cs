@@ -123,8 +123,11 @@ public class OutboxTests
 
         var order = new Order(basket.CustomerId, basket.Items, basket.TotalPrice, TestAddress.Home);
         order.Ship();
+        var soldOut = new Product(Guid.NewGuid(), "picture", "Product", "Description", new Price(10m), new Stock(0));
+        soldOut.ReturnStock(1);
 
-        foreach (var domainEvent in basket.DomainEvents.Append(new DiscountCreatedEvent(discount)).Concat(order.DomainEvents))
+        foreach (var domainEvent in basket.DomainEvents.Append(new DiscountCreatedEvent(discount)).Concat(order.DomainEvents)
+                     .Concat(soldOut.DomainEvents))
         {
             var stored = new OutboxMessage(domainEvent);
             var readBack = new OutboxMessage(stored.ReadEvent());

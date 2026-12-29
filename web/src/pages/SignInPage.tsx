@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation } from 'react-router'
 import { useMe, useSignIn } from '../shop'
 import { ChangeError } from '../ui'
 
-/** Signing in and registering. A visitor who chose an item gets it into their basket right after. */
+/** Signing in and registering. A visitor who chose an item gets it into their basket right after, or an email when it is back. */
 export function SignInPage({ isNew = false }: { isNew?: boolean }) {
   const { state } = useLocation()
   const { data: me } = useMe()
@@ -21,6 +21,7 @@ export function SignInPage({ isNew = false }: { isNew?: boolean }) {
       email: field('email'),
       password: field('password'),
       product: state?.product,
+      remind: state?.remind,
       from: state?.from,
     })
   }
@@ -32,7 +33,9 @@ export function SignInPage({ isNew = false }: { isNew?: boolean }) {
         <h1>{title}</h1>
         {state?.product && (
           <p>
-            {title} to add {state.product.title} to your basket.
+            {state.remind
+              ? `${title} to get an email when ${state.product.title} is back.`
+              : `${title} to add ${state.product.title} to your basket.`}
           </p>
         )}
         <form onSubmit={submit}>

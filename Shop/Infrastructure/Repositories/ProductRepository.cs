@@ -21,4 +21,9 @@ public class ProductRepository(ShopDbContext dbContext) : IProductRepository
     {
         return dbContext.Products.Find(id);
     }
+
+    public Task<bool> IsAvailableAsync(Guid id)
+    {
+        return dbContext.Products.AnyAsync(p => p.Id == id && p.IsOnSale && p.Stock.Quantity > 0);
+    }
 }

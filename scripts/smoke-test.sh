@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Buys through the running Docker stack and checks sign-in, the admin, prices, price changes, quantities, stock, orders, shipping, errors, emails, request limits, simultaneous requests, events and the monitoring.
+# Buys through the running Docker stack and checks sign-in, the admin, prices, price changes, quantities, stock, orders, shipping, errors, emails, products that are back, request limits, simultaneous requests, events and the monitoring.
 # It stops RabbitMQ for a moment, and restarts the API meanwhile, to check that the shop goes on and no event is lost.
 # Start the stack first: docker compose up --build -d
 # If you changed the admin's password or the dashboard's token, set ADMIN_PASSWORD or DASHBOARD_TOKEN here too.
@@ -234,7 +234,13 @@ expect "orders from those checkouts" "$(query "SELECT COUNT(*) FROM OrderItem i 
 
 who=shopper
 trap 'rm -r "$cookies"; docker start "$(container rabbitmq)" >/dev/null 2>&1' EXIT
+remind() { status -X PUT "$base/api/Product/$last/reminder"; }
+expect "status for asking for an email about a sold-out product" "$(remind)" 200
 docker stop "$(container rabbitmq)" >/dev/null
+who=admin
+send POST "/api/Product/$last/change-stock" '{"change":1}'
+who=shopper
+expect "status for asking when it is back" "$(remind)" 400
 buy; expect "purchase total while RabbitMQ is down" "$total" 95
 earlier=$basket
 docker restart "$(container api)" >/dev/null
@@ -260,18 +266,20 @@ find_newest_order() {
   order_email="query=to:shopper-$tag@example.com%20subject:${order%%-*}"
 }
 find_newest_order
-# Argument: how many emails about the order to wait for. Prints how many there are.
-order_emails() {
+# Arguments: a search, and how many emails to wait for. Prints how many there are.
+count_emails() {
   local emails=0
   for _ in $(seq 30); do
-    emails=$(curl -s -m 10 "$mail/api/v1/search?$order_email" | grep -oE '"messages_count":[0-9]+' | cut -d: -f2 || true)
-    [ "${emails:-0}" -ge "$1" ] && break
+    emails=$(curl -s -m 10 "$mail/api/v1/search?$1" | grep -oE '"messages_count":[0-9]+' | cut -d: -f2 || true)
+    [ "${emails:-0}" -ge "$2" ] && break
     sleep 1
   done
   echo "$emails"
 }
+order_emails() { count_emails "$order_email" "$1"; }
 expect "emails about an order whose event arrived twice" "$(order_emails 1)" 1
 expect "total in that email" "$(curl -s -m 10 "$mail/view/latest.txt?$order_email" | grep -oE 'Total: .[0-9.]+')" 'Total: $95.00'
+expect "emails about a product that is back, whose event arrived twice" "$(count_emails "query=to:shopper-$tag@example.com%20subject:wanted" 1)" 1
 
 expect_post_status "status for shipping an order as a customer" "/api/Order/$order/ship" '' 403
 who=admin

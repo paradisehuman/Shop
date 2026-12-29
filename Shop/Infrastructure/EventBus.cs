@@ -101,6 +101,7 @@ public class EventBus(
     {
         await bus.Subscribe<CustomerCreatedEvent>();
         await bus.Subscribe<ProductCreatedEvent>();
+        await bus.Subscribe<ProductAvailableEvent>();
         await bus.Subscribe<ProductStockUpdatedEvent>();
         await bus.Subscribe<BasketCreatedEvent>();
         await bus.Subscribe<BasketItemAddedEvent>();
