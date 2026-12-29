@@ -12,7 +12,7 @@ Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design, 
 - **Baskets** belong to a customer and are locked once purchased. After 30 minutes without changes, a basket's stock goes back on sale. Its items stay, and checkout reserves them again if there is enough stock. A basket holds the price of an item for as long as it holds the stock, so a price change never surprises a customer who is shopping. Taking fewer keeps that price, and adding more moves the whole item to today's price. A basket is deleted 90 days after its last change; orders stay.
 - **Checkout** asks for the address and leads to a payment page. Once the payment is made, the shop saves the order and gives the customer 5% off their next purchase. Each discount works once. The order also comes if the customer closes the browser after paying. If it can't be created, the money goes back by itself. The payment page is only a stand-in: no real money moves.
 - **While paying**, the basket is locked and keeps its stock and prices. The page works for 15 minutes. The customer can continue later, or stop and change the basket.
-- **Orders** are being prepared until the admin marks them as shipped, which can't be undone. Until then, the customer or the admin can cancel them. This puts the items back into stock, and takes back the 5% off the next purchase if the order gave it. The customer sees all this with their orders, and gets an email if their address is confirmed.
+- **Orders** are being prepared until the admin marks them as shipped, which can't be undone. Until then, the customer or the admin can cancel them. This puts the items back into stock, sends the full payment back, and takes back the 5% off the next purchase if the order gave it. The customer sees all this with their orders, and gets an email if their address is confirmed.
 - **Domain events**, such as `BasketCompletedEvent`, are saved with the change that caused them, then sent to RabbitMQ and handled by Rebus consumers. If RabbitMQ is down, they wait and are sent later. If one arrives twice, it is handled once.
 
 ## Run it
@@ -45,7 +45,7 @@ To see a complete purchase, leave the stack running and use a second terminal:
 ./scripts/smoke-test.sh
 ```
 
-It creates a product as the admin, checks that nobody else can, registers two customers, buys twice and pays like a customer, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It confirms an email and chooses a new password with the links from the emails. It changes a price while the product is in a basket and checks that the basket keeps the old one, also after taking fewer. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It checks that an order comes without returning to the shop after paying, that 15 checkouts at once give one payment and one order, and that the basket can still be changed while the payment provider is stopped. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back, and that the customer gets one email about the order. It ships that order as the admin and checks that another email arrives, then cancels one more order and checks the stock, the discount and the email. While RabbitMQ is down, it also restocks a product that a customer waits for, and checks that one email about it arrives. At the end, it checks that the monitoring dashboard shows a request.
+It creates a product as the admin, checks that nobody else can, registers two customers, buys twice and pays like a customer, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It confirms an email and chooses a new password with the links from the emails. It changes a price while the product is in a basket and checks that the basket keeps the old one, also after taking fewer. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It checks that an order comes without returning to the shop after paying, that 15 checkouts at once give one payment and one order, and that the basket can still be changed while the payment provider is stopped. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back, and that the customer gets one email about the order. It ships that order as the admin and checks that another email arrives, then cancels one more order and checks the stock, the discount, the refund and the email. While RabbitMQ is down, it also restocks a product that a customer waits for, and checks that one email about it arrives. At the end, it checks that the monitoring dashboard shows a request.
 
 ### With Terraform
 
@@ -134,6 +134,8 @@ nginx tells the API the address of a visitor. The API believes it because `ASPNE
 `fake-payments` stands in for a payment provider, so nobody needs an account and no real money moves. Its page has no fields for a card. It keeps its payments in a volume, or in the folder `data` without Docker, and learns nothing about the customer.
 
 The shop creates an order only after asking the provider whether the payment was made. It asks when the customer comes back, when the provider sends a message, and when the time for paying is over. If the provider doesn't answer then, the shop keeps the basket locked and asks again.
+
+Cancelling a paid order works while the provider is down too. The money usually goes back within a few seconds. If the provider doesn't answer, the shop tries again after a minute, and then less and less often, but at least once an hour.
 
 To run the API with `dotnet run`, start the provider too:
 
@@ -302,7 +304,7 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 - Pictures can't be uploaded. A product has the address of its picture.
 - Customers can't change their email address.
 - Products have no page of their own, so the email about one that is back leads to the list of products.
-- Payments are only a test, and cancelling a paid order doesn't refund it yet.
+- Payments are only a test. A refund always returns the full amount.
 - Orders can only be cancelled as a whole, and not returned after shipping. The shop doesn't know when one is delivered. Orders from before the shop asked for an address count as shipped.
 - Most event consumers only log what they receive.
 

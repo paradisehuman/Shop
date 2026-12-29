@@ -58,13 +58,17 @@ public class Order : IAggregateRoot, IHasDomainEvents
         _domainEvents.Add(new OrderShippedEvent(this));
     }
 
-    /// <summary>The caller has to return the stock, and the discount that this purchase gave.</summary>
+    /// <summary>
+    /// The money goes back too, so the payment must be loaded. The caller has to return the stock, and the discount that this
+    /// purchase gave.
+    /// </summary>
     public void Cancel()
     {
         if (CancelledAt is not null) throw new BusinessRuleException("This order is already cancelled.");
         if (ShippedAt is not null) throw new BusinessRuleException("This order is already shipped and can't be cancelled.");
 
         CancelledAt = DateTimeOffset.UtcNow;
+        Payment?.ReturnForCancelledOrder();
         _domainEvents.Add(new OrderCancelledEvent(this));
     }
 

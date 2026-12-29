@@ -77,13 +77,7 @@ public class OrderEmailTests
     public async Task ThePaidOrder_Should_SaySo()
     {
         var order = await BuyAsync(isConfirmed: true, paid: 95m, ("Lamp", 100m, 1));
-        var payment = new Payment(order.CustomerId, Guid.NewGuid(), new Price(95m), TestAddress.Home, DateTimeOffset.UtcNow);
-        payment.Complete();
-        _db.Add(payment);
-        _db.Orders.Attach(order);
-        _db.Entry(order).Reference(o => o.Payment).CurrentValue = payment;
-        await _db.SaveChangesAsync();
-        _db.ChangeTracker.Clear();
+        await AddPaymentAsync(order, 95m);
 
         await SendAsync(order);
 
@@ -162,6 +156,18 @@ public class OrderEmailTests
     }
 
     [Fact]
+    public async Task ACancelledOrderThatWasPaid_Should_SayThatTheMoneyGoesBack()
+    {
+        var order = await BuyAsync(isConfirmed: true, paid: 95m, ("Lamp", 100m, 1));
+        await AddPaymentAsync(order, 95m);
+
+        await Emails().SendCancelledAsync(order.Id);
+
+        (await _db.Emails.SingleAsync()).Body.ReplaceLineEndings("\n").Should()
+            .Contain("1 × Lamp\n\nYou paid $95.00, and all of it is on its way back.\n\nThe 5% off");
+    }
+
+    [Fact]
     public async Task AnUnconfirmedAddress_Should_GetNothing()
     {
         // It may be a typo, and would show the purchase to a stranger.
@@ -171,6 +177,17 @@ public class OrderEmailTests
         await Emails().SendCancelledAsync(order.Id);
 
         (await _db.Emails.AnyAsync()).Should().BeFalse();
+    }
+
+    private async Task AddPaymentAsync(Order order, decimal amount)
+    {
+        var payment = new Payment(order.CustomerId, Guid.NewGuid(), new Price(amount), TestAddress.Home, DateTimeOffset.UtcNow);
+        payment.Complete();
+        _db.Add(payment);
+        _db.Orders.Attach(order);
+        _db.Entry(order).Reference(o => o.Payment).CurrentValue = payment;
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
     }
 
     private Task SendAsync(Order order) => Emails().SendConfirmationAsync(order.Id);

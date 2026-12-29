@@ -59,7 +59,7 @@ public class CancellingTests
     }
 
     [Fact]
-    public async Task Cancelling_Should_ReturnAllStock_InOneSave_AlsoForProductsOffSale()
+    public async Task Cancelling_Should_ReturnAllStockAndTheMoney_InOneSave_AlsoForProductsOffSale()
     {
         var customer = await AddCustomerAsync();
         var (lamp, mug) = (await AddProductAsync(100m), await AddProductAsync(10m));
@@ -76,7 +76,22 @@ public class CancellingTests
         _db.ChangeTracker.Clear();
         (await _db.Products.Select(p => p.Stock.Quantity).ToListAsync()).Should().Equal(10, 10);
         (await _db.Products.SingleAsync(p => p.Id == lamp.Id)).IsOnSale.Should().BeFalse();
+        var cancelled = await _orders.GetOrderAsync(order.Id, customer);
+        cancelled.CancelledAt.Should().NotBeNull();
+        cancelled.Payment!.Status.Should().Be(PaymentStatus.Returning);
+    }
+
+    [Fact]
+    public async Task AnOrderWithoutAPayment_Should_BeCancelled()
+    {
+        var customer = await AddCustomerAsync();
+        var order = await BuyAsync(customer, (await AddProductAsync(0m), 1));
+        order.Payment.Should().BeNull();
+
+        await _orders.CancelAsync(order.Id, customer);
+
         (await _orders.GetOrderAsync(order.Id, customer)).CancelledAt.Should().NotBeNull();
+        (await _db.Payments.AnyAsync()).Should().BeFalse();
     }
 
     [Fact]
@@ -94,12 +109,14 @@ public class CancellingTests
         _db.ChangeTracker.Clear();
         (await _db.Products.SingleAsync()).Stock.Quantity.Should().Be(7);
         (await WaitingDiscountsAsync(customer)).Should().Be(1);
+        (await _db.Payments.SingleAsync()).Status.Should().Be(PaymentStatus.Completed);
     }
 
     /// <summary>
     /// Every purchase gives a discount for the next one. The steps are "buy", or the number of the order to cancel.
     /// "pay" checks out and leaves the payment open, and "finish" pays it.
-    /// Whatever the order of the steps, a discount waits exactly if one purchase without a discount is left.
+    /// Whatever the order of the steps, a discount waits exactly if one purchase without a discount is left, and the money goes
+    /// back exactly for the cancelled orders.
     /// </summary>
     [Theory]
     [InlineData("buy 1", 0)]
@@ -153,6 +170,8 @@ public class CancellingTests
         var left = await _db.Orders.Where(o => o.CancelledAt == null).ToListAsync();
         left.Count(o => o.TotalPrice.Value == 100m).Should().Be(waiting);
         (await _orders.GetDiscountTotalAsync()).Should().Be(5m * left.Count(o => o.TotalPrice.Value == 95m));
+        (await _orders.GetCustomerOrdersAsync(customer)).Should().OnlyContain(o =>
+            o.Payment!.Status == (o.CancelledAt == null ? PaymentStatus.Completed : PaymentStatus.Returning));
     }
 
     [Fact]

@@ -6,6 +6,10 @@ import { CancelOrder, numberOf, OrderChangeResult } from '../orders'
 import { useChangeOrder, useDiscount, useOrders, useReturnedPayments } from '../shop'
 import { LoadError, Loading } from '../ui'
 
+/** The payment of an order is made, or its money goes back because the order was cancelled. */
+const paymentLabel = ({ status, amount }: { status: string; amount: number }) =>
+  status === 'COMPLETED' ? 'Paid' : status === 'RETURNED' ? `Refunded ${money(amount)}` : 'Refund on its way'
+
 export function OrdersPage() {
   const { data: orders, error, refetch } = useOrders()
   const { data: discount } = useDiscount()
@@ -59,7 +63,7 @@ export function OrdersPage() {
                           ? `Cancelled ${dateTime(order.cancelledAt)}`
                           : 'Preparing'}
                     </p>
-                    {order.payment?.status === 'COMPLETED' && !order.cancelledAt && <p className="label">Paid</p>}
+                    {order.payment && <p className="label">{paymentLabel(order.payment)}</p>}
                   </div>
                 </div>
                 <dl>
@@ -90,7 +94,12 @@ export function OrdersPage() {
                 {!order.shippedAt && !order.cancelledAt && (
                   <CancelOrder
                     id={order.id}
-                    note={order.usedDiscount ? undefined : 'The 5% off your next purchase came with it and goes too.'}
+                    note={[
+                      order.payment && `You get your ${money(order.payment.amount)} back.`,
+                      !order.usedDiscount && 'The 5% off your next purchase came with it and goes too.',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
                     change={change}
                   />
                 )}

@@ -29,6 +29,8 @@ public class PaymentTests
     [InlineData("refuse", PaymentStatus.Returning)]
     [InlineData("end refuse", PaymentStatus.Returning)] // paid after the shop gave it up
     [InlineData("refuse returned", PaymentStatus.Returned)]
+    [InlineData("complete cancel", PaymentStatus.Returning)]
+    [InlineData("complete cancel returned", PaymentStatus.Returned)]
     public void AllowedSteps_Should_LeadToTheNextStatus(string steps, PaymentStatus expected)
     {
         var payment = NewPayment();
@@ -40,6 +42,11 @@ public class PaymentTests
 
     [Theory]
     [InlineData("", "returned")]
+    [InlineData("", "cancel")]
+    [InlineData("end", "cancel")]
+    [InlineData("refuse", "cancel")]
+    [InlineData("complete cancel", "cancel")]
+    [InlineData("complete cancel", "complete")]
     [InlineData("complete", "complete")]
     [InlineData("complete", "end")]
     [InlineData("complete", "refuse")] // the order exists
@@ -97,6 +104,20 @@ public class PaymentTests
             .Which.PaymentId.Should().Be(payment.Id);
         payment.ReturningSince.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5));
         payment.NextTryOn.Should().Be(payment.ReturningSince);
+    }
+
+    /// <summary>The customer gets the email about the cancelled order, and not the one about an order that couldn't be created.</summary>
+    [Fact]
+    public void ACancelledOrder_Should_ReturnTheMoneyAtOnce_WithoutAnEventOfItsOwn()
+    {
+        var payment = NewPayment();
+        payment.Complete();
+
+        payment.ReturnForCancelledOrder();
+
+        payment.ReturningSince.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(5));
+        payment.NextTryOn.Should().Be(payment.ReturningSince);
+        payment.DomainEvents.Should().BeEmpty();
     }
 
     [Theory]
@@ -195,6 +216,7 @@ public class PaymentTests
             case "complete": payment.Complete(); break;
             case "end": payment.EndUnpaid(isCertain: true); break;
             case "refuse": payment.Refuse(); break;
+            case "cancel": payment.ReturnForCancelledOrder(); break;
             case "returned": payment.ConfirmReturned(); break;
             default: payment.ChangeAddress(TestAddress.Home); break;
         }

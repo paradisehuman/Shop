@@ -322,7 +322,7 @@ count_emails() {
 }
 order_emails() { count_emails "$order_email" "$1"; }
 expect "emails about an order whose event arrived twice" "$(order_emails 1)" 1
-expect "total in that email" "$(curl -s -m 10 "$mail/view/latest.txt?$order_email" | grep -oE 'Total: .[0-9.]+')" 'Total: $95.00'
+expect "total in that email" "$(curl -s -m 10 "$mail/view/latest.txt?$order_email" | sed -nE 's/.*Total: .([0-9.]+).*/\1/p')" 95
 expect "emails about a product that is back, whose event arrived twice" "$(count_emails "query=to:shopper-$tag@example.com%20subject:wanted" 1)" 1
 
 expect_post_status "status for shipping an order as a customer" "/api/Order/$order/ship" '' 403
@@ -346,6 +346,13 @@ expect_post_status "status for cancelling it again" "/api/Order/$order/cancel" '
 expect "stock after cancelling" "$(query "SELECT Stock FROM Products WHERE Id='$product'")" "$stock"
 expect "waiting discounts after cancelling an order that used one" "$(query "SELECT COUNT(*) FROM Discounts WHERE CustomerId='$customer' AND Status='Active'")" 1
 expect "emails after the order was cancelled" "$(order_emails 2)" 2
+expect "amount in that email" "$(curl -s -m 10 "$mail/view/latest.txt?$order_email" | sed -nE 's/.*You paid .([0-9.]+[0-9]).*/\1/p')" 95
+for _ in $(seq 30); do
+  refunded=$(query "SELECT COUNT(*) FROM Orders o JOIN Payments p ON o.PaymentId=p.Id WHERE o.Id='$order' AND p.Status='Returned'")
+  [ "$refunded" = 1 ] && break
+  sleep 1
+done
+expect "refunds of the cancelled order" "$refunded" 1
 
 # From a made-up address, like the ones that nginx passes on, so that nobody else is refused afterwards.
 who=visitor

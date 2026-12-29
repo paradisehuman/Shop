@@ -28,6 +28,7 @@ public class OrderEmails(ShopDbContext dbContext, IOptions<EmailOptions> options
     [
         $"your order {number} is cancelled. We will not send:",
         Join(order.Items.Select(NameOf)),
+        order.Payment is null ? null : $"You paid {Money(order.Payment.Amount.Value)}, and all of it is on its way back.",
         order.UsedDiscount ? null : "The 5% off your next purchase came with this order, so it is cancelled too."
     ]);
 

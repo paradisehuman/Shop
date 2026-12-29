@@ -19,7 +19,7 @@ public class OrderRepository(ShopDbContext dbContext) : IOrderRepository
 
     public Task<Order?> FindAsync(Guid id)
     {
-        return dbContext.Orders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id);
+        return dbContext.Orders.Include(o => o.Items).Include(o => o.Payment).FirstOrDefaultAsync(o => o.Id == id);
     }
 
     public Task SaveAsync(Order order)

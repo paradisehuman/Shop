@@ -150,6 +150,7 @@ class FakeApi {
       const allowed = this.signedIn === admin.email || (step === 'cancel' && this.signedIn === order.owner)
       if (!allowed) return new Response(null, { status: 403 })
       order[step === 'ship' ? 'shippedAt' : 'cancelledAt'] = '2026-12-24T12:00:00Z'
+      if (step === 'cancel' && order.payment) order.payment.status = 'RETURNING'
       return new Response()
     }
     if (/api\/Product\/lamp\/reminder$/.test(request)) return this.changeReminder(request.startsWith('PUT'))
@@ -1253,6 +1254,47 @@ test('a customer cancels an order after confirming it', async () => {
   expect(screen.queryByRole('button', { name: /^Cancel order/ })).not.toBeInTheDocument()
 })
 
+test('a customer who cancels a paid order sees what happens to the money', async () => {
+  addOrders({ payment: { status: 'COMPLETED', amount: 95 } })
+  const user = open('/orders')
+  expect(await screen.findByText('Paid')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Cancel order order-0' }))
+  expect(screen.getByRole('group')).toHaveTextContent('You get your $95.00 back.')
+  await user.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
+
+  expect(await screen.findByText('Refund on its way')).toBeVisible()
+  expect(screen.queryByText('Paid')).not.toBeInTheDocument()
+})
+
+test('a cancelled order says when the money is back', async () => {
+  addOrders(
+    { cancelledAt: '2026-12-24T12:00:00Z' },
+    { cancelledAt: '2026-12-24T12:00:00Z', payment: { status: 'RETURNED', amount: 95 } },
+  )
+  open('/orders')
+
+  const [paid, free] = await screen.findAllByRole('listitem') // the newest first
+  expect(within(paid).getByText('Refunded $95.00')).toBeVisible()
+  expect(within(free).queryByText(/refund/i)).not.toBeInTheDocument()
+})
+
+test('cancelling an order without a payment says nothing about money', async () => {
+  addOrders({})
+  const user = open('/orders')
+  await user.click(await screen.findByRole('button', { name: 'Cancel order order-0' }))
+  expect(screen.getByRole('group')).not.toHaveTextContent('$')
+})
+
+test('the admin sees that cancelling a paid order returns the money', async () => {
+  addOrders({ owner: omar.email }, { owner: omar.email, payment: { status: 'COMPLETED', amount: 95 } })
+  api.signedIn = admin.email
+  const user = open('/manage/orders')
+  await user.click(await screen.findByRole('button', { name: 'Cancel order order-1' }))
+  expect(screen.getByRole('group', { name: 'Cancel order order-1?' })).toHaveTextContent('The customer gets $95.00 back.')
+  await user.click(screen.getByRole('button', { name: 'Cancel order order-0' }))
+  expect(screen.getByRole('group', { name: 'Cancel order order-0?' })).not.toHaveTextContent('$')
+})
+
 test('cancelling says nothing about the discount if it stays', async () => {
   addOrders({ usedDiscount: true })
   const user = open('/orders')
@@ -1593,7 +1635,7 @@ test('a customer whose sign-in ended while paying signs in and then has the orde
 
 test('only paid orders that still count say so', async () => {
   const payment = { status: 'COMPLETED', amount: 100 }
-  addOrders({}, { payment, cancelledAt: '2026-12-24T12:00:00Z' }, { payment, shippedAt: '2026-12-24T12:00:00Z' }, { payment })
+  addOrders({}, { payment: { status: 'RETURNED', amount: 100 }, cancelledAt: '2026-12-24T12:00:00Z' }, { payment, shippedAt: '2026-12-24T12:00:00Z' }, { payment })
   open('/orders')
 
   const orders = await screen.findAllByRole('listitem') // the newest first

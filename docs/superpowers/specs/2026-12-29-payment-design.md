@@ -81,6 +81,7 @@ Three things can finish a payment: the provider's message, the customer coming b
 ### Sending money back
 
 - Cancelling an order and marking its payment as `Returning` is one save. Nothing calls the provider during that request.
+- Orders that were paid and cancelled between the two pull requests get their money back with the upgrade. **(added with the refunds)**
 - A background job asks the provider to refund, and waits longer after each failure, like the emails. It never gives up. The provider refunds a payment only once, however often it is asked.
 
 ### The fake provider
