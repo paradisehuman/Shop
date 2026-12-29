@@ -62,6 +62,14 @@ Change the stock of a basket item only through `BasketItem.Reserve` and `Release
 - The first run is one interval after the start, so that the inbox can skip repeats that waited while the app was down.
 - An item always belongs to a basket: removing it from `Basket.Items` deletes its row.
 
+### Sold-out products
+
+A `StockReminder` says that a customer waits for a product. `Product` raises `ProductAvailableEvent` when it changes from not available to available (on sale and in stock), and `StockReminderEmails` then writes the emails and deletes the reminders in one save.
+
+- Stock comes back only through `Product.ReturnStock` or `ChangeStock`. `Stock.IncreaseStock` directly would tell nobody.
+- `StockReminderService.AskAsync` checks the stock again after it has saved. Without that, a restock at the same moment would leave the customer waiting for nothing.
+- Don't guard it with the product's `RowVersion` instead: customers who ask at the same time would refuse each other.
+
 ### Prices
 
 A basket holds an item's price for as long as it holds its stock. Calculate with `BasketItem.UnitPrice`, never with `BasketItem.Price` or `Product.Price`: it is the held price while the item is reserved, and the product's price otherwise. Products are taken off sale and never deleted. Lists for customers must filter on `IsOnSale`.
@@ -91,6 +99,7 @@ ASP.NET Core Identity, in `Infrastructure/Identity`. An `Account` belongs to one
 
 An email is a row in `Emails`, saved with the change it belongs to. `EmailBackgroundService` runs `EmailSender`, which sends it and deletes the row. Never send one directly from a request or a consumer: the email server may be down.
 
+- `StockReminderEmails` writes the ones about products that are back, only to confirmed addresses. The title is only in the body: a subject has room for 200 characters.
 - `OrderEmails` writes one for every order and another when it is shipped or cancelled, and only to a confirmed address. It must show the same number, items, discount and total as the page with the orders.
 - `AccountEmails` writes the emails with links. `TakeTurnAsync` allows one of each kind every five minutes, also for requests at the same time. Only it may change `ConfirmationWrittenAt` and `PasswordResetWrittenAt`, and `SaveChanges` ignores them, because Identity always saves the whole account.
 - Links use `Email:ShopUrl`, never the host of the request, and carry their token after a `#`, which no server sees.
@@ -158,6 +167,7 @@ Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain
 - Hooks for a customer's own data use `useMine`, which puts the email in the query key, so a customer never sees the last one's data. Pages that need a sign-in go inside `SignedInOnly` in `App.tsx`, and pages for the admin inside `AdminOnly` too.
 - The browser calls `/backend/...`, which Vite (development) and nginx (compose) forward to the API without the prefix. The prefix keeps the UI's `/checkout` page apart from the API's `/checkout`.
 - The admin's changes to products all go through `useChangeProduct`, so the "Manage" page has one result to show at a time.
+- On the page with the products, only the last change shows its result, whether it was an item for the basket or a reminder (`last` in `ProductsPage`).
 - Each `BasketLine` has its own `useChangeQuantity`, so that quick clicks add up and an error shows next to its item. It sends the new number, never a change.
 - Pages behind an emailed link read it with `useEmailedLink` and act only after a click, because some email programs open links by themselves.
 - An order changes only through `useChangeOrder`, one per page. `CancelOrder` in `orders.tsx` asks before it cancels, and says so if the waiting discount goes too.

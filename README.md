@@ -7,6 +7,7 @@ Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design, 
 
 - **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock. Two customers can't both get the last item.
 - **Customers** register with an email and password. They reach only their own baskets, orders and discounts. A link by email lets them choose a new password, and another one confirms their email. They can shop before that. After it, they also get an email with the items, the prices and the total of every order.
+- **Sold-out products** have a button that asks for an email when they are back. Everyone who waits gets one, whether the admin added stock, a basket was abandoned or an order was cancelled. It needs a confirmed email.
 - **The admin** adds, edits and restocks products, takes them off sale, and sees the total of all discounts. The admin also sees which orders to send, with their addresses, and marks them as shipped or cancels them.
 - **Baskets** belong to a customer and are locked once purchased. After 30 minutes without changes, a basket's stock goes back on sale. Its items stay, and checkout reserves them again if there is enough stock. A basket holds the price of an item for as long as it holds the stock, so a price change never surprises a customer who is shopping. Taking fewer keeps that price, and adding more moves the whole item to today's price. A basket is deleted 90 days after its last change; orders stay.
 - **Checkout** asks for the address, completes the basket, saves an order and gives the customer 5% off their next purchase. Each discount works once.
@@ -42,7 +43,7 @@ To see a complete purchase, leave the stack running and use a second terminal:
 ./scripts/smoke-test.sh
 ```
 
-It creates a product as the admin, checks that nobody else can, registers two customers, buys twice, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It confirms an email and chooses a new password with the links from the emails. It changes a price while the product is in a basket and checks that the basket keeps the old one, also after taking fewer. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back, and that the customer gets one email about the order. It ships that order as the admin and checks that another email arrives, then cancels one more order and checks the stock, the discount and the email. At the end, it checks that the monitoring dashboard shows a request.
+It creates a product as the admin, checks that nobody else can, registers two customers, buys twice, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It confirms an email and chooses a new password with the links from the emails. It changes a price while the product is in a basket and checks that the basket keeps the old one, also after taking fewer. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back, and that the customer gets one email about the order. It ships that order as the admin and checks that another email arrives, then cancels one more order and checks the stock, the discount and the email. While RabbitMQ is down, it also restocks a product that a customer waits for, and checks that one email about it arrives. At the end, it checks that the monitoring dashboard shows a request.
 
 ### With Terraform
 
@@ -127,6 +128,8 @@ The shop saves each email in its database, and a background job sends it. If the
 
 Every order gets its own email, and another one when it is shipped or cancelled, but only if the customer has confirmed their address. Otherwise, a typo would show the purchase to a stranger. Orders from before that get no email later.
 
+A customer who waits for a sold-out product gets one email when it is back, and can then ask again. It keeps nothing for them: everyone who waits gets the email, even if only one item is back. If the product is sold out again before the emails are written, they all go on waiting.
+
 In both stacks, [Mailpit](https://mailpit.axllent.org) catches all emails and shows them on http://localhost:8025, so nothing reaches real people. It keeps them in memory only. To send real emails, change the settings under `Email`:
 
 | Setting | Meaning |
@@ -158,6 +161,8 @@ The dashboard keeps everything in memory, up to a limit, and starts empty after 
 | `PUT` | `/api/Product/{id}` (admin only) | `picture`, `title`, `description`, `price` |
 | `POST` | `/api/Product/{id}/change-stock` (admin only) | `change`: how many to add, or to remove if it is negative |
 | `PUT` | `/api/Product/{id}/on-sale` (admin only) | `isOnSale` |
+| `PUT` | `/api/Product/{id}/reminder`: an email when the product is back | none |
+| `DELETE` | `/api/Product/{id}/reminder` | none |
 | `POST` | `/api/Account/register` | `firstName`, `email`, `password` |
 | `POST` | `/api/Account/login` | `email`, `password` |
 | `POST` | `/api/Account/logout` | none |
@@ -199,6 +204,7 @@ Unknown IDs return `404`, and so do the IDs of someone else's basket or order. I
 | `basket(id)` | A basket with its items, discount and total |
 | `order(id)` | One order |
 | `orders` | The customer's orders, newest first |
+| `stockReminders` | The IDs of the products that the customer gets an email about when they are back |
 | `activeDiscount` | The discount the customer's next checkout will use, if any |
 
 For example, one request can load a page of products and a basket:
@@ -259,6 +265,7 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 
 - Pictures can't be uploaded. A product has the address of its picture.
 - Customers can't change their email address.
+- Products have no page of their own, so the email about one that is back leads to the list of products.
 - There is no payment. The checkout says so.
 - Orders can only be cancelled as a whole, and not returned after shipping. The shop doesn't know when one is delivered. Orders from before the shop asked for an address count as shipped.
 - Most event consumers only log what they receive.

@@ -60,7 +60,7 @@ public class OrderService(
         order.Cancel();
 
         // Products are never deleted, and one that is off sale gets its stock back too.
-        foreach (var item in order.Items) productRepository.GetById(item.ProductId)!.Stock.IncreaseStock(item.Quantity);
+        foreach (var item in order.Items) productRepository.GetById(item.ProductId)!.ReturnStock(item.Quantity);
 
         // Every purchase gives one discount. If this one also used one, the waiting discount takes its place.
         if (!order.UsedDiscount) discountRepository.GetActiveByCustomerId(order.CustomerId)?.TakeBack();

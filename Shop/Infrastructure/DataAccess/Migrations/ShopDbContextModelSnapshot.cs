@@ -16,7 +16,7 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228181007_AddCancelling";
+    public override string LastMigrationId => "20261229133432_AddStockReminders";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -308,6 +308,21 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("Products");
+            });
+
+        modelBuilder.Entity("Shop.Domain.Entities.StockReminder", b =>
+            {
+                b.Property<Guid>("ProductId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("CustomerId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("ProductId", "CustomerId");
+
+                b.HasIndex("CustomerId");
+
+                b.ToTable("StockReminders");
             });
 
         modelBuilder.Entity("Shop.Infrastructure.Email.EmailMessage", b =>
@@ -689,6 +704,21 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Stock")
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Shop.Domain.Entities.StockReminder", b =>
+            {
+                b.HasOne("Shop.Domain.Entities.Customer", null)
+                    .WithMany()
+                    .HasForeignKey("CustomerId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Shop.Domain.Entities.Product", null)
+                    .WithMany()
+                    .HasForeignKey("ProductId")
+                    .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 

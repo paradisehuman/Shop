@@ -99,6 +99,12 @@ const DiscountQuery = graphql(`
   }
 `)
 
+const StockRemindersQuery = graphql(`
+  query StockReminders {
+    stockReminders
+  }
+`)
+
 const OrdersQuery = graphql(`
   query Orders {
     orders {
@@ -195,6 +201,10 @@ export const useBasket = () => useMine('basket', async () => (await query(Basket
 /** The discount that the next checkout will use, or null if there is none. */
 export const useDiscount = () => useMine('discount', async () => (await query(DiscountQuery, {})).activeDiscount ?? null)
 
+/** The IDs of the products that the customer gets an email about when they are back. */
+export const useStockReminders = () =>
+  useMine('stockReminders', async () => (await query(StockRemindersQuery, {})).stockReminders ?? [])
+
 export const useOrders = () => useMine('orders', async () => (await query(OrdersQuery, {})).orders ?? [])
 
 /** Every product, on sale or not. Only the admin can read them. */
@@ -242,6 +252,8 @@ type SignIn = {
   password: string
   /** Added to the basket right after signing in. */
   product?: ChosenProduct
+  /** Asks for an email when the product is back, instead of adding it. */
+  remind?: boolean
   /** The page to go to afterwards. */
   from?: string
 }
@@ -251,15 +263,15 @@ export function useSignIn() {
   const navigate = useNavigate()
   return useMutation({
     scope,
-    mutationFn: async ({ firstName, email, password, product }: SignIn) => {
+    mutationFn: async ({ firstName, email, password, product, remind }: SignIn) => {
       if (firstName === undefined) await change('POST', '/api/Account/login', { email, password })
       else await change('POST', '/api/Account/register', { firstName, email, password })
 
       if (!product) return null
       // The customer is signed in by now, so a problem with the item must not look like a failed sign-in.
-      return addToBasket(product.id).then(
-        () => ({ added: product.title }),
-        (error: Error) => ({ notAdded: error.message }),
+      return (remind ? changeReminder(product.id, true) : addToBasket(product.id)).then(
+        () => (remind ? { reminded: product.title } : { added: product.title }),
+        (error: Error) => ({ failed: error.message }),
       )
     },
     onSuccess: (state, { from }) => {
@@ -306,6 +318,9 @@ export const useResetPassword = () =>
   })
 
 export const useAddToBasket = () => useChange(({ id }: ChosenProduct) => addToBasket(id))
+
+export const useChangeReminder = () =>
+  useChange(({ id, wanted }: ChosenProduct & { wanted: boolean }) => changeReminder(id, wanted))
 
 export const useRemoveFromBasket = () =>
   useChange(async ({ basketId, productId }: { basketId: string; productId: string }) => {
@@ -383,6 +398,11 @@ async function addToBasket(productId: string) {
   const { openBasket } = await query(BasketIdQuery, {})
   const basketId = openBasket?.id ?? (await change('POST', '/api/Basket'))
   await change('PUT', '/api/Basket', { basketId, productId, quantity: 1 })
+}
+
+/** An email for when a sold-out product is back. */
+async function changeReminder(productId: string, wanted: boolean) {
+  await change(wanted ? 'PUT' : 'DELETE', `/api/Product/${productId}/reminder`)
 }
 
 export const isNotSignedIn = (error: unknown) => error instanceof ApiError && error.notSignedIn

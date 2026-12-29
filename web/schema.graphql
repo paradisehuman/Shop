@@ -71,6 +71,8 @@ type Query {
   openBasket: Basket
   order(id: UUID!): Order @cost(weight: "10")
   orders: [Order!] @cost(weight: "10")
+  "The IDs of the products that the customer gets an email about when they are back."
+  stockReminders: [UUID!] @cost(weight: "10")
   "The discount the customer's next checkout will use, if there is one."
   activeDiscount: Discount
 }

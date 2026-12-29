@@ -32,6 +32,8 @@ class FakeApi {
     cancelledAt: string | null
     usedDiscount: boolean
   }[] = []
+  /** Who waits for the lamp. */
+  reminders: string[] = []
   /** Answers the next change with this error. */
   failNext: { status: number; detail: string } | null = null
   down = false
@@ -89,6 +91,7 @@ class FakeApi {
       const totalPrice = basket.quantity * unitPrice
       return { data: { openBasket: { id, totalPrice, items: items(basket.quantity, basket.isReserved, unitPrice) } } }
     }
+    if (name === 'StockReminders') return { data: { stockReminders: this.reminders.includes(this.signedIn) ? [lamp.id] : [] } }
     const mine = this.orders.filter((order) => order.owner === this.signedIn)
     if (name === 'ActiveDiscount') {
       return { data: { activeDiscount: this.hasDiscount(this.signedIn) ? { title: '5% off next purchase', value: 0.05 } : null } }
@@ -112,6 +115,7 @@ class FakeApi {
       order[step === 'ship' ? 'shippedAt' : 'cancelledAt'] = '2026-12-24T12:00:00Z'
       return new Response()
     }
+    if (/api\/Product\/lamp\/reminder$/.test(request)) return this.changeReminder(request.startsWith('PUT'))
     const [, id, action] = /api\/Product\/(\w+)(.*)$/.exec(request) ?? []
     if (id) return this.changeProduct(this.products.find((product) => product.id === id)!, action, body)
     const [, basketId] = /^PUT .*api\/Basket\/(.+)\/items\/lamp$/.exec(request) ?? []
@@ -189,6 +193,16 @@ class FakeApi {
     }
   }
 
+  private changeReminder(wanted: boolean) {
+    const account = this.accounts.find((account) => account.email === this.signedIn)!
+    if (wanted && account.emailConfirmed === false) {
+      return Response.json({ detail: 'Please confirm your email first. Then we can write to you.' }, { status: 400 })
+    }
+    this.reminders = this.reminders.filter((email) => email !== this.signedIn)
+    if (wanted) this.reminders.push(account.email)
+    return new Response()
+  }
+
   private sendLink(page: string, account: string) {
     this.links.push({ page, account, token: `${this.links.length}+/=` })
   }
@@ -264,6 +278,7 @@ function manage() {
 }
 
 const addButton = () => screen.findByRole('button', { name: 'Add Lamp to basket' })
+const remindButton = () => screen.findByRole('button', { name: 'Email me when Lamp is back' })
 
 /** Fills in the address, unless it is there from the last order, and buys. */
 async function pay(user: ReturnType<typeof userEvent.setup>) {
@@ -311,7 +326,8 @@ test('stock goes down when an item is added and comes back when it is removed', 
   expect(await screen.findByText('Last one')).toBeVisible()
   await user.click(await addButton())
   expect(await screen.findByText('Sold out')).toBeVisible()
-  expect(await addButton()).toBeDisabled()
+  expect(screen.queryByRole('button', { name: 'Add Lamp to basket' })).not.toBeInTheDocument()
+  expect(await remindButton()).toBeEnabled()
 
   await user.click(screen.getByRole('link', { name: /^Basket/ }))
   await user.click(await screen.findByRole('button', { name: 'Remove Lamp' }))
@@ -1202,4 +1218,73 @@ test('the admin cancels an order instead of sending it', async () => {
   await user.click(screen.getByRole('button', { name: 'Mark order order-1 as shipped' }))
   expect(await screen.findByText('Order order-1 is marked as shipped.')).toBeVisible()
   expect(screen.queryByText('Order order-0 is cancelled.')).not.toBeInTheDocument()
+})
+
+test('a customer asks for an email about a sold-out product, and stops it again', async () => {
+  api.products[0].stock = 0
+  const user = open('/')
+
+  await user.click(await remindButton())
+  expect(await screen.findByText("We'll email you when it's back.")).toBeVisible()
+  expect(api.reminders).toEqual([sara.email])
+  expect(screen.queryByRole('button', { name: 'Email me when Lamp is back' })).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Stop waiting for Lamp' }))
+  expect(await remindButton()).toBeEnabled()
+  expect(api.reminders).toEqual([])
+})
+
+test('a product in stock offers the basket and no email', async () => {
+  api.reminders = [sara.email]
+  open('/')
+
+  expect(await addButton()).toBeEnabled()
+  await screen.findByText('Sara')
+  expect(screen.queryByRole('button', { name: /Email me/ })).not.toBeInTheDocument()
+  expect(screen.queryByText(/We'll email you/)).not.toBeInTheDocument()
+})
+
+test('a visitor who wants an email signs in first, and then gets it', async () => {
+  api.signedIn = null
+  api.products[0].stock = 0
+  const user = open('/')
+  await user.click(await remindButton())
+  expect(await screen.findByText('Sign in to get an email when Lamp is back.')).toBeVisible()
+  expect(api.reminders).toEqual([])
+
+  await signIn(user, sara)
+
+  expect(await screen.findByText("We'll email you when it's back.")).toBeVisible()
+  expect(api.reminders).toEqual([sara.email])
+  expect(api.baskets).toEqual({})
+  expect(screen.queryByText(/is in your basket/)).not.toBeInTheDocument()
+})
+
+test('a new customer who wants an email is told to confirm theirs first', async () => {
+  api.signedIn = null
+  api.products[0].stock = 0
+  const user = open('/')
+  await user.click(await remindButton())
+  await user.click(await screen.findByRole('link', { name: 'Create an account' }))
+  await user.type(await screen.findByLabelText('First name'), 'Mina')
+  await user.type(screen.getByLabelText('Email'), 'mina@example.com')
+  await user.type(screen.getByLabelText('Password'), 'long enough')
+  await user.click(screen.getByRole('button', { name: 'Create account' }))
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Please confirm your email first. Then we can write to you.')
+  expect(await screen.findByText('Mina')).toBeVisible()
+  expect(await remindButton()).toBeEnabled()
+})
+
+test('the newest result replaces the one before it', async () => {
+  api.products.push({ ...lamp, id: 'mug', title: 'Mug', stock: 0 })
+  const user = open('/')
+  api.failNext = { status: 400, detail: 'Not enough stock.' }
+  await user.click(await addButton())
+  expect(await screen.findByRole('alert')).toHaveTextContent('Not enough stock.')
+
+  api.failNext = { status: 400, detail: 'Mug is in stock.' }
+  await user.click(screen.getByRole('button', { name: 'Email me when Mug is back' }))
+
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Mug is in stock.'))
 })

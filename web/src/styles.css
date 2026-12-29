@@ -463,6 +463,21 @@ div.notice,
   font-weight: 800;
 }
 
+/* As high as the button in its place, so that the card keeps its size. */
+.waiting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  height: 2.75rem;
+  line-height: 1.3;
+}
+
+/* Its text ends where the line above ends. */
+.waiting button {
+  margin-right: -0.625rem;
+}
+
 .last {
   font-weight: 700;
   color: var(--deal);

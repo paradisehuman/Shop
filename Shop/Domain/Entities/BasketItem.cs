@@ -42,7 +42,7 @@ public class BasketItem
     {
         if (!IsReserved) return;
 
-        Product.Stock.IncreaseStock(Quantity);
+        Product.ReturnStock(Quantity);
         IsReserved = false;
     }
 
@@ -59,7 +59,7 @@ public class BasketItem
     /// <summary>Returns the stock of a reserved item, and keeps the price of the rest.</summary>
     public void DecreaseQuantity(int amount)
     {
-        if (IsReserved) Product.Stock.IncreaseStock(amount);
+        if (IsReserved) Product.ReturnStock(amount);
         Quantity -= amount;
     }
 }

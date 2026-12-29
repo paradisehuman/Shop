@@ -81,6 +81,10 @@ public class Query
     public async Task<IEnumerable<OrderView>?> GetOrdersAsync(ClaimsPrincipal user, IOrderService orderService) =>
         (await orderService.GetCustomerOrdersAsync(user.GetCustomerId())).Select(OrderView.From);
 
+    [GraphQLDescription("The IDs of the products that the customer gets an email about when they are back.")]
+    public async Task<IEnumerable<Guid>?> GetStockRemindersAsync(ClaimsPrincipal user, IStockReminderService stockReminderService) =>
+        await stockReminderService.GetProductIdsAsync(user.GetCustomerId());
+
     [GraphQLDescription("The discount the customer's next checkout will use, if there is one.")]
     public DiscountView? GetActiveDiscount(ClaimsPrincipal user, IDiscountService discountService) =>
         discountService.GetActiveDiscount(user.GetCustomerId()) is { } discount ? DiscountView.From(discount) : null;

@@ -19,6 +19,8 @@ public class Product : IAggregateRoot, IHasDomainEvents
     /// <summary>False hides the product from customers. The initial value also covers events stored before this existed.</summary>
     [JsonInclude] public bool IsOnSale { get; private set; } = true;
 
+    [JsonIgnore] public bool IsAvailable => IsOnSale && Stock.Quantity > 0;
+
     private Product()
     {
     }
@@ -55,7 +57,9 @@ public class Product : IAggregateRoot, IHasDomainEvents
 
     public void PutOnSale(bool isOnSale)
     {
+        var wasAvailable = IsAvailable;
         IsOnSale = isOnSale;
+        TellIfBack(wasAvailable);
     }
 
     /// <summary>Adds to the stock, or takes away from it if the change is negative.</summary>
@@ -65,8 +69,21 @@ public class Product : IAggregateRoot, IHasDomainEvents
         if (change < 0 && !Stock.IsInStock(-change))
             throw new BusinessRuleException($"There are only {Stock.Quantity} in stock.");
 
-        if (change > 0) Stock.IncreaseStock(change);
+        if (change > 0) ReturnStock(change);
         else Stock.ReduceStock(-change);
+    }
+
+    /// <summary>Every increase goes through here and not directly to the stock, or nobody hears that the product is back.</summary>
+    public void ReturnStock(int quantity)
+    {
+        var wasAvailable = IsAvailable;
+        Stock.IncreaseStock(quantity);
+        TellIfBack(wasAvailable);
+    }
+
+    private void TellIfBack(bool wasAvailable)
+    {
+        if (!wasAvailable && IsAvailable) AddDomainEvent(new ProductAvailableEvent(Id));
     }
 
     private readonly List<DomainEvent> _domainEvents = [];

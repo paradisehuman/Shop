@@ -10,4 +10,9 @@ public class CustomerRepository(ShopDbContext dbContext) : ICustomerRepository
     {
         return dbContext.Customers.AnyAsync(c => c.Id == id);
     }
+
+    public Task<bool> HasConfirmedEmailAsync(Guid id)
+    {
+        return dbContext.Users.AnyAsync(a => a.CustomerId == id && a.EmailConfirmed);
+    }
 }

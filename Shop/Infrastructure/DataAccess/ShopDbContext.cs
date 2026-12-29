@@ -20,6 +20,7 @@ public class ShopDbContext : IdentityUserContext<Account, Guid>, IDataProtection
     public DbSet<Customer> Customers { get; set; }
     public DbSet<Discount> Discounts { get; set; }
     public DbSet<Order> Orders { get; set; }
+    public DbSet<StockReminder> StockReminders { get; set; }
     public DbSet<OutboxMessage> OutboxMessages { get; set; }
     public DbSet<InboxMessage> InboxMessages { get; set; }
     public DbSet<EmailMessage> Emails { get; set; }
@@ -152,6 +153,10 @@ public class ShopDbContext : IdentityUserContext<Account, Guid>, IDataProtection
             .HasConversion<string>()
             .IsRequired();
         
+        modelBuilder.Entity<StockReminder>().HasKey(r => new { r.ProductId, r.CustomerId });
+        modelBuilder.Entity<StockReminder>().HasOne<Product>().WithMany().HasForeignKey(r => r.ProductId);
+        modelBuilder.Entity<StockReminder>().HasOne<Customer>().WithMany().HasForeignKey(r => r.CustomerId);
+
         modelBuilder.Entity<Customer>()
             .Property(c => c.FirstName)
             .HasMaxLength(100)
