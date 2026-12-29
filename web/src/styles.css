@@ -698,6 +698,12 @@ address {
   background: var(--tint);
 }
 
+.labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+}
+
 .facts {
   display: grid;
   grid-template-columns: minmax(4.5rem, auto) 6rem;

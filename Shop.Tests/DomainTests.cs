@@ -60,7 +60,7 @@ public class DomainTests
         var basket = new Basket(Guid.NewGuid());
         basket.AddItem(CreateProduct(100m), 2);
 
-        basket.ApplyDiscount(new Discount(0.05m, "5% off", basket.CustomerId));
+        basket.StartPaying(new Discount(0.05m, "5% off", basket.CustomerId));
 
         basket.TotalPrice.Value.Should().Be(190m);
     }
@@ -71,6 +71,7 @@ public class DomainTests
         var product = CreateProduct();
         var basket = new Basket(Guid.NewGuid());
         basket.AddItem(product, 1);
+        basket.StartPaying(null);
         basket.CompletePurchase();
 
         basket.Status.Should().Be(BasketStatus.Completed);
@@ -84,6 +85,7 @@ public class DomainTests
     {
         var basket = new Basket(Guid.NewGuid());
         basket.AddItem(CreateProduct(), 1);
+        basket.StartPaying(null);
         basket.CompletePurchase();
 
         basket.DomainEvents.Select(e => e.GetType()).Should().Equal(

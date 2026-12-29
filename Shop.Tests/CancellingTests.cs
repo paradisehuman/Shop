@@ -16,7 +16,7 @@ public class CancellingTests
 {
     private readonly ShopDbContext _db;
     private readonly BasketService _baskets;
-    private readonly CheckoutService _checkout;
+    private readonly TestPayments _provider = new();
     private readonly OrderService _orders;
 
     public CancellingTests()
@@ -26,9 +26,8 @@ public class CancellingTests
             .Options);
 
         var (discounts, products, customers) = (new DiscountRepository(_db), new ProductRepository(_db), new CustomerRepository(_db));
-        _baskets = new BasketService(new BasketRepository(_db), new ProductService(products), discounts, new DiscountService(discounts), customers);
+        _baskets = new BasketService(new BasketRepository(_db), new ProductService(products), customers);
         _orders = new OrderService(new OrderRepository(_db), customers, products, discounts);
-        _checkout = new CheckoutService(_baskets, _orders);
     }
 
     [Fact]
@@ -99,6 +98,7 @@ public class CancellingTests
 
     /// <summary>
     /// Every purchase gives a discount for the next one. The steps are "buy", or the number of the order to cancel.
+    /// "pay" checks out and leaves the payment open, and "finish" pays it.
     /// Whatever the order of the steps, a discount waits exactly if one purchase without a discount is left.
     /// </summary>
     [Theory]
@@ -113,6 +113,12 @@ public class CancellingTests
     [InlineData("buy buy 1 buy 2", 1)]
     [InlineData("buy buy 1 buy 3", 0)]
     [InlineData("buy buy buy 2 1 3", 0)]
+    [InlineData("buy pay finish", 1)]
+    [InlineData("buy pay 1 finish", 0)] // the second one keeps its price, and none is left
+    [InlineData("buy pay 1 finish 2", 0)]
+    [InlineData("buy buy pay 1 finish", 0)]
+    [InlineData("buy buy pay 2 finish", 1)]
+    [InlineData("buy pay 1 finish buy", 1)]
     public async Task Cancelling_Should_LeaveTheDiscountsThatWereEarned(string steps, int waiting)
     {
         var customer = await AddCustomerAsync();
@@ -126,6 +132,19 @@ public class CancellingTests
                 var hasDiscount = await WaitingDiscountsAsync(customer) == 1;
                 bought.Add(await BuyAsync(customer, (lamp, 1)));
                 bought[^1].TotalPrice.Value.Should().Be(hasDiscount ? 95m : 100m);
+            }
+            else if (step == "pay")
+            {
+                await Purchases.CreateCheckout(_db, _provider)
+                    .CheckoutAsync(await FillBasketAsync(customer, (lamp, 1)), customer, TestAddress.Home, expectedTotal: 95m);
+            }
+            else if (step == "finish")
+            {
+                var id = (await _db.Payments.SingleAsync(p => p.Status == PaymentStatus.Open)).Id;
+                _provider.Pay(id);
+                (await Purchases.CreatePayments(_db, _provider).CheckAsync(id, customer)).Status.Should().Be(PaymentStatus.Completed);
+                bought.Add(await _db.Orders.AsNoTracking().SingleAsync(o => o.Payment!.Id == id));
+                bought[^1].TotalPrice.Value.Should().Be(95m);
             }
             else await _orders.CancelAsync(bought[int.Parse(step) - 1].Id, customer);
         }
@@ -204,9 +223,14 @@ public class CancellingTests
     private async Task<Order> BuyAsync(Guid customer, params (Product Product, int Quantity)[] items)
     {
         var before = await _db.Orders.Select(o => o.Id).ToListAsync();
+        await Purchases.BuyAsync(_db, await FillBasketAsync(customer, items), customer);
+        return await _db.Orders.AsNoTracking().SingleAsync(o => !before.Contains(o.Id));
+    }
+
+    private async Task<Guid> FillBasketAsync(Guid customer, params (Product Product, int Quantity)[] items)
+    {
         var basket = await _baskets.CreateBasketAsync(customer);
         foreach (var (product, quantity) in items) await _baskets.AddItemToBasketAsync(basket, customer, product.Id, quantity);
-        await _checkout.CheckoutAsync(basket, customer, TestAddress.Home);
-        return await _db.Orders.AsNoTracking().SingleAsync(o => !before.Contains(o.Id));
+        return basket;
     }
 }

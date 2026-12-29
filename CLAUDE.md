@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Shop is an e-commerce backend (ASP.NET Core, .NET 11, EF Core, SQL Server, RabbitMQ via Rebus) built with Domain-Driven Design, with a small React UI in `web`. The README has the endpoint list and known limitations; `docs/adr/adr.md` has the reasons behind the design.
+Shop is an e-commerce backend (ASP.NET Core, .NET 11, EF Core, SQL Server, RabbitMQ via Rebus) built with Domain-Driven Design, with a small React UI in `web` and a stand-in for a payment provider in `fake-payments`. The README has the endpoint list and known limitations; `docs/adr/adr.md` has the reasons behind the design.
 
 ## Commands
 
@@ -12,7 +12,7 @@ dotnet test                                                     # everything; ne
 dotnet test --filter "FullyQualifiedName!~Shop.Tests.Api"       # only tests that don't need Docker
 dotnet test --filter "FullyQualifiedName~OutboxTests.FailedSave_Should_StoreNothing"   # a single test
 
-docker compose up --build            # UI on :3000, API on :8080 (/swagger), RabbitMQ UI on :15672, emails on :8025, monitoring on :18888
+docker compose up --build            # UI on :3000, API on :8080 (/swagger), RabbitMQ UI on :15672, emails on :8025, monitoring on :18888, test payments on :8090
 ./scripts/smoke-test.sh              # end-to-end check; the compose stack must already be running
 
 dotnet ef migrations add <Name> --project Shop                  # goes to Infrastructure/DataAccess/Migrations
@@ -29,7 +29,7 @@ CONTAINER_PREFIX=shop-tf- ./scripts/smoke-test.sh   # smoke test against the Ter
 
 There is no separate lint step. CI builds in Release, runs all tests, builds and tests the UI, checks the Terraform files, and runs the smoke test against the compose stack.
 
-`compose.yaml` does not publish the SQL Server or RabbitMQ (5672) ports, so running the API with `dotnet run` needs its own instances on `localhost:1433` and `localhost:5672`. Migrations run at startup only when `Database:MigrateOnStartup` is true, which compose and the API tests set.
+`compose.yaml` does not publish the SQL Server or RabbitMQ (5672) ports, so running the API with `dotnet run` needs its own instances on `localhost:1433` and `localhost:5672`. For the checkout, also start `dotnet run --project fake-payments`. Migrations run at startup only when `Database:MigrateOnStartup` is true, which compose and the API tests set.
 
 ## Architecture
 
@@ -40,11 +40,12 @@ One project, `Shop`, layered by folder: `Controllers` → `Application/Services`
 The scoped `ShopDbContext` is the unit of work. Repository `SaveAsync` methods save *everything* tracked, not just their argument, while `Add` methods (orders, discounts) only track. Use cases rely on this to be atomic:
 
 - Adding, changing or removing a basket item changes the basket and the product's stock, then saves once through the basket repository.
-- Checkout takes the stock of released items again, applies the customer's active discount, adds the order, completes the basket and creates the next 5% discount, all saved by the one `SaveAsync` in `BasketService.CompletePurchase`.
+- Checkout takes the stock of released items again, applies the customer's active discount, locks the basket and adds the payment, saved by one `SaveAsync`.
+- A paid payment becomes an order: `PurchaseService.Complete` adds it, completes the basket, uses the discount up and creates the next 5% one. It saves nothing itself, and `PaymentService` saves it all together with the payment. Checkout calls it directly if there is nothing to pay.
 
 An extra save in the middle of a use case would break this.
 
-`Product`, `Basket`, `Discount` and `Order` have a shadow `RowVersion` for optimistic concurrency. `BasketRepository.SaveAsync` deliberately marks the basket as modified so that changes to its items are guarded too.
+`Product`, `Basket`, `Discount`, `Order` and `Payment` have a shadow `RowVersion` for optimistic concurrency. `BasketRepository.SaveAsync` deliberately marks the basket as modified so that changes to its items are guarded too.
 
 ### Abandoned baskets
 
@@ -52,12 +53,38 @@ An extra save in the middle of a use case would break this.
 
 Change the stock of a basket item only through `BasketItem.Reserve` and `Release`, which keep `IsReserved` in step, and its quantity through `Basket.ChangeQuantity`. Returning the stock of a released item directly would count it twice.
 
+### Payments
+
+Checkout saves an open `Payment`, asks the provider for a page and returns its address. The order is created only when the provider says that it was paid. The design is in `docs/superpowers/specs/2026-12-29-payment-design.md`.
+
+- Save the payment before asking the provider for the page. The other way round, a customer could pay for something the shop doesn't know.
+- `PaymentService.SettleAsync` ends payments. The provider's message, the returning customer, "Stop paying" and the background job all use it. The one other place is `CheckoutService.StartAsync`, if the provider gives no page for a new payment. This is safe only because `ContinueAsync` saves before it asks for the page: the save in `StartAsync` then fails, and the payment stays open for the other tab. It asks the provider and never believes the message:
+
+| The provider says | An open payment | One that ended as not paid |
+| --- | --- | --- |
+| Paid | Order, or `Returning` if a rule refuses it | `Returning` |
+| Closed | `NotPaid`, and the basket is unlocked | stays |
+| Unknown | The same as closed if it should be closed, otherwise it stays | stays |
+| Nothing | stays | stays |
+
+- A payment that ended without a clear "closed" may still be paid. `EndUnpaid(isCertain: false)` sets `NextTryOn`, so that the job asks once more when its time is over. The cleanup must not delete it before that.
+- Only a `BusinessRuleException` sends money back. Any other exception must reach the caller, so that it is tried again.
+- After a refused order, `StartOver` empties the `DbContext` before anything is saved. Otherwise, parts of the order would be saved too.
+- `PaymentRepository.SaveAsync` always writes the payment's row, so that two requests for one payment always notice each other.
+- A customer has at most one open payment. A unique index guarantees it, and the repository turns its error into an answer for the customer.
+- A basket with the status `Paying` counts as open, can't be changed, and must not be released or deleted. It is unlocked only together with its payment.
+- `Price` and `Address` are owned types, and EF Core can't track one instance for two entities. Give the order copies (`Address.Copy()`).
+- The payment drops its address as soon as the order has it or the money goes back.
+- `ReturnMoneyAsync` may ask for the same refund twice, and the provider gives it once. A new provider must do that too, and must return the same page for the same payment.
+- `fake-payments` shares no code with the shop and learns nothing about the customer.
+- Cancelling a paid order doesn't refund it yet. That is the second part of the design.
+
 ### Cleanup
 
-`CleanupBackgroundService` runs `OldDataCleaner` every hour. It deletes baskets, bought or not, 90 days after their last change, and inbox rows after 30 days. The times are under `Cleanup` in `appsettings.json`.
+`CleanupBackgroundService` runs `OldDataCleaner` every hour. It deletes baskets, bought or not, 90 days after their last change, payments that nobody paid after one day, and inbox rows after 30 days. The times are under `Cleanup` in `appsettings.json`.
 
 - Bought baskets disappear, so read what was sold from the orders. The total of all discounts is the full price of the ordered items minus what was paid, without cancelled orders.
-- An open basket that still holds stock must never be deleted, or the stock is lost.
+- An open basket that still holds stock must never be deleted, or the stock is lost. Neither must one that is being paid for.
 - Reads go ahead of writes in this database, so the statement that deletes has to check the age again, and not only the search before it.
 - The first run is one interval after the start, so that the inbox can skip repeats that waited while the app was down.
 - An item always belongs to a basket: removing it from `Basket.Items` deletes its row.
@@ -79,6 +106,7 @@ A basket holds an item's price for as long as it holds its stock. Calculate with
 - What was bought never changes. Only `Order.Ship` and `Order.Cancel` change an order. They exclude each other, and `RowVersion` lets only one of several requests succeed.
 - `OrderService.CancelAsync` cancels, returns the stock and takes back the waiting discount in one save. A discount waits exactly if one purchase without a discount is left, and `CancellingTests` checks this for many sequences.
 - Use `Order.UsedDiscount` to ask whether an order had a discount, never the prices: 5% of a few cents rounds to nothing.
+- `Order.Payment` is null for free orders and those from before the shop took payments.
 - Leave out cancelled orders wherever sales or discounts are added up.
 - `Address` is personal data. Events about orders carry only the ID, so that it gets into no event, log or trace.
 - Orders from before the shop asked for an address have none, and count as shipped.
@@ -101,6 +129,7 @@ An email is a row in `Emails`, saved with the change it belongs to. `EmailBackgr
 
 - `StockReminderEmails` writes the ones about products that are back, only to confirmed addresses. The title is only in the body: a subject has room for 200 characters.
 - `OrderEmails` writes one for every order and another when it is shipped or cancelled, and only to a confirmed address. It must show the same number, items, discount and total as the page with the orders.
+- `PaymentEmails` writes one when a payment gives no order and its money goes back, only to a confirmed address.
 - `AccountEmails` writes the emails with links. `TakeTurnAsync` allows one of each kind every five minutes, also for requests at the same time. Only it may change `ConfirmationWrittenAt` and `PasswordResetWrittenAt`, and `SaveChanges` ignores them, because Identity always saves the whole account.
 - Links use `Email:ShopUrl`, never the host of the request, and carry their token after a `#`, which no server sees.
 - Emails to an unconfirmed address must not contain anything that a visitor typed, such as the first name, and nothing private.
@@ -130,7 +159,7 @@ Pitfalls:
 
 ### Health and request limits
 
-- `/health` returns 503 only for what the shop can't sell without. Trouble with events or emails is `Degraded`, which is still 200. The `HEALTHCHECK` in `Shop/Dockerfile` reads it, and both stacks start the UI after it.
+- `/health` returns 503 only for what the shop can't sell without. Trouble with events, emails or payments is `Degraded`, also if the check of the payments times out, which is still 200. The `HEALTHCHECK` in `Shop/Dockerfile` reads it, and both stacks start the UI after it.
 - `RequestLimits` has the limits: `[EnableRateLimiting(RequestLimits.SignIns)]` for endpoints that hash a password or send an email to anyone, and one for all requests of a customer or address. `UseRateLimiter` must stay after `UseAuthentication`, or customers would be limited by address.
 - The address comes from nginx in `X-Forwarded-For`. `ASPNETCORE_FORWARDEDHEADERS_ENABLED` makes the API believe it and is set only in `compose.yaml` and `infra`.
 - `ShopApiFactory` sets limits that the tests can't reach. `RequestLimitTests` starts its own app with low ones.
@@ -146,7 +175,7 @@ Pitfalls:
 
 ### Errors
 
-Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain or services. `NotSignedInException` (401) comes from `GetCustomerId()`, and `NotAllowedException` (403) from `RequireAdmin()`. `ApiExceptionHandler` turns all of these, and `DbUpdateConcurrencyException` (409), into problem details. Any other exception is a 500. Controllers don't catch exceptions.
+Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain or services. `PaymentProvider` throws `PaymentUnavailableException` (503). `NotSignedInException` (401) comes from `GetCustomerId()`, and `NotAllowedException` (403) from `RequireAdmin()`. `ApiExceptionHandler` turns all of these, and `DbUpdateConcurrencyException` (409), into problem details. Any other exception is a 500. Controllers don't catch exceptions.
 
 ### GraphQL
 
@@ -171,7 +200,9 @@ Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain
 - Each `BasketLine` has its own `useChangeQuantity`, so that quick clicks add up and an error shows next to its item. It sends the new number, never a change.
 - Pages behind an emailed link read it with `useEmailedLink` and act only after a click, because some email programs open links by themselves.
 - An order changes only through `useChangeOrder`, one per page. `CancelOrder` in `orders.tsx` asks before it cancels, and says so if the waiting discount goes too.
-- The checkout form keeps the typed address in `Checkout`, because the form is hidden while a purchase runs and must come back filled in.
+- The checkout form keeps the typed address in `Checkout`, because the form is hidden while a purchase runs and must come back filled in. After an unpaid payment it reads the address from there by its ID. Never put an address into the browser's history, where the next customer could go back to it.
+- The payment page is another site. Leave with `leaveTo`, which also reloads a page that the browser's "Back" restores as it was left. Customers come back to `/payment/:id`, which asks the shop how the payment ended and leads on.
+- While `basket.payment` is there, show `OpenPayment` and nothing that changes the basket. The page keeps the changes `checkout` and `stop` and shows their errors, because `OpenPayment` disappears with the payment.
 - `afterDiscount` in `money.ts` must round like the stored order total.
 - The colours are at the top of `styles.css`, each with a light and a dark value. `--accent` is only for things people can click.
 - A product's background comes from its title (`tileOf` in `tile.ts`) and has navy on top in dark mode too. Show products with `ProductPicture`, so that they look the same everywhere.
@@ -180,7 +211,7 @@ Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain
 
 `infra` describes the same stack as `compose.yaml`, using only the local Docker engine. Change both when a service, port or environment variable changes.
 
-- Image rebuilds are triggered by a hash of the source files (`api_files` and `web_files` in `main.tf`). Files outside those patterns don't cause a rebuild.
+- Image rebuilds are triggered by a hash of the source files (`api_files`, `web_files` and `payment_files` in `main.tf`). Files outside those patterns don't cause a rebuild.
 - A replaced RabbitMQ container starts empty, and the API creates its exchange and queue only at startup. `replace_triggered_by` on the API covers this; without it, events stop arriving.
 - Don't set `platform` on the SQL Server container. Docker reports it differently, so every apply would replace the container. The image sets it.
 
@@ -189,7 +220,8 @@ Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain
 The kind of test decides the database:
 
 - Service and outbox tests use EF Core's in-memory provider, which has no transactions or row versions.
+- Payment tests without Docker use `TestPayments` as the provider.
 - `InboxTests` uses in-memory SQLite because it needs real transactions.
-- `Shop.Tests/Api` runs the real app through `ShopApiFactory`, with SQL Server, RabbitMQ and Mailpit in Testcontainers. `ReadEmailsAsync` reads what really arrived. Test concurrency and event delivery here.
+- `Shop.Tests/Api` runs the real app through `ShopApiFactory`, with SQL Server, RabbitMQ and Mailpit in Testcontainers. `ReadEmailsAsync` reads what really arrived. The provider runs inside the test process (`RunningPayments`), where a test can stop it or hold its messages back, and `PurchaseAsync` buys and pays. Test concurrency and event delivery here.
 
 Assertions use AwesomeAssertions, and messaging uses Rebus. They replaced FluentAssertions and MassTransit for licensing reasons, so don't bring those back.

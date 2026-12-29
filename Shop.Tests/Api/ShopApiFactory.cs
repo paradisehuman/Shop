@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using DotNet.Testcontainers.Builders;
@@ -34,7 +35,16 @@ public class ShopApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(request => request.ForPort(8025).ForPath("/readyz")))
         .Build();
 
-    public Task InitializeAsync() => Task.WhenAll(_sqlServer.StartAsync(), _rabbitMq.StartAsync(), _mailpit.StartAsync());
+    /// <summary>The payment provider. Its messages reach this app without a network.</summary>
+    public RunningPayments Payments { get; }
+
+    /// <summary>False lets the provider's messages fail, so that a test decides who finishes a payment.</summary>
+    public bool ArePaymentMessagesArriving { get; set; } = true;
+
+    public ShopApiFactory() => Payments = new RunningPayments(new PaymentMessages(this));
+
+    public Task InitializeAsync() =>
+        Task.WhenAll(_sqlServer.StartAsync(), _rabbitMq.StartAsync(), _mailpit.StartAsync(), Payments.StartAsync());
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -53,6 +63,10 @@ public class ShopApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Admin:Password", AdminPassword);
         builder.UseSetting("Email:Host", _mailpit.Hostname);
         builder.UseSetting("Email:Port", _mailpit.GetMappedPublicPort(1025).ToString());
+        builder.UseSetting("Payment:Url", Payments.Address);
+        builder.UseSetting("Payment:Key", RunningPayments.Key);
+        builder.UseSetting("Payment:CheckInterval", "00:00:01");
+        builder.UseSetting("Payment:RetryInterval", "00:00:01");
         builder.UseSetting("RabbitMqOptions:Host", _rabbitMq.Hostname);
         builder.UseSetting("RabbitMqOptions:Port", _rabbitMq.GetMappedPublicPort(5672).ToString());
     }
@@ -97,10 +111,21 @@ public class ShopApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     async Task IAsyncLifetime.DisposeAsync()
     {
+        await Payments.DisposeAsync();
         await base.DisposeAsync();
         await _rabbitMq.DisposeAsync();
         await _mailpit.DisposeAsync();
         await _sqlServer.DisposeAsync();
+    }
+
+    private class PaymentMessages(ShopApiFactory shop) : HttpMessageHandler
+    {
+        private readonly Lazy<HttpMessageInvoker> _shop = new(() => new HttpMessageInvoker(shop.Server.CreateHandler()));
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            shop.ArePaymentMessagesArriving
+                ? _shop.Value.SendAsync(request, cancellationToken)
+                : Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
     }
 }
 

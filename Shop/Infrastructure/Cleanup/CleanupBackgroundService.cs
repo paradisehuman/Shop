@@ -3,7 +3,7 @@ using Shop.Infrastructure.Options;
 
 namespace Shop.Infrastructure.Cleanup;
 
-/// <summary>Regularly deletes old baskets and old inbox rows.</summary>
+/// <summary>Regularly deletes old baskets, unpaid payments and old inbox rows.</summary>
 public class CleanupBackgroundService(
     IServiceScopeFactory scopeFactory,
     IOptions<CleanupOptions> options,
@@ -22,6 +22,8 @@ public class CleanupBackgroundService(
             {
                 await DeleteAsync("baskets", cleaner =>
                     cleaner.DeleteBasketsAsync(DateTimeOffset.UtcNow - options.Value.KeepBaskets, stoppingToken), stoppingToken);
+                await DeleteAsync("unpaid payments", cleaner =>
+                    cleaner.DeleteUnpaidPaymentsAsync(DateTimeOffset.UtcNow - options.Value.KeepUnpaidPayments, stoppingToken), stoppingToken);
                 await DeleteAsync("inbox rows", cleaner =>
                     cleaner.DeleteInboxMessagesAsync(DateTime.UtcNow - options.Value.KeepInbox, stoppingToken), stoppingToken);
             }
@@ -32,7 +34,7 @@ public class CleanupBackgroundService(
         }
     }
 
-    // Each kind has its own scope, so one that fails does not stop the other.
+    // Each kind has its own scope, so one that fails does not stop the others.
     private async Task DeleteAsync(string what, Func<OldDataCleaner, Task<int>> delete, CancellationToken stoppingToken)
     {
         try

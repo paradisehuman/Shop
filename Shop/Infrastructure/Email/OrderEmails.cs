@@ -33,7 +33,7 @@ public class OrderEmails(ShopDbContext dbContext, IOptions<EmailOptions> options
 
     private async Task SendAsync(Guid orderId, string subject, Func<Order, string, string?[]> write)
     {
-        var order = await dbContext.Orders.AsNoTracking().Include(o => o.Items).SingleAsync(o => o.Id == orderId);
+        var order = await dbContext.Orders.AsNoTracking().Include(o => o.Items).Include(o => o.Payment).SingleAsync(o => o.Id == orderId);
         var email = await dbContext.Users
             .Where(a => a.CustomerId == order.CustomerId && a.EmailConfirmed)
             .Select(a => a.Email)
@@ -62,6 +62,7 @@ public class OrderEmails(ShopDbContext dbContext, IOptions<EmailOptions> options
         var discount = order.Items.Sum(i => i.UnitPrice.Value * i.Quantity) - order.TotalPrice.Value;
         if (discount > 0) yield return $"Discount: {Money(-discount)}";
         yield return $"Total: {Money(order.TotalPrice.Value)}";
+        if (order.Payment is not null) yield return $"Paid: {Money(order.Payment.Amount.Value)}";
     }
 
     private static string NameOf(OrderItem item) => $"{item.Quantity} × {item.ProductTitle}";
@@ -72,5 +73,5 @@ public class OrderEmails(ShopDbContext dbContext, IOptions<EmailOptions> options
         : null;
 
     // Like money.ts in the UI, whatever language the server uses.
-    private static string Money(decimal amount) => amount.ToString("$#,##0.00;-$#,##0.00", CultureInfo.InvariantCulture);
+    internal static string Money(decimal amount) => amount.ToString("$#,##0.00;-$#,##0.00", CultureInfo.InvariantCulture);
 }

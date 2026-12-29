@@ -38,6 +38,9 @@ public class AccessTests(ShopApiFactory factory) : ApiTestBase(factory)
     [InlineData("order(id: \"11111111-1111-1111-1111-111111111111\") { id }")]
     [InlineData("orders { id }")]
     [InlineData("activeDiscount { value }")]
+    [InlineData("payment(id: \"11111111-1111-1111-1111-111111111111\") { status }")]
+    [InlineData("openPayment { id }")]
+    [InlineData("returnedPayments { id }")]
     public async Task Visitors_Should_GetAnErrorForPrivateFields(string field)
     {
         var error = await QueryErrorAsync(Client, $"{{ {field} }}");
@@ -65,7 +68,29 @@ public class AccessTests(ShopApiFactory factory) : ApiTestBase(factory)
         error.GetProperty("message").GetString().Should().Be(message);
 
         (await StockAsync(product)).Should().Be(3);
-        (await CheckoutAsync(owner, basket)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await PurchaseAsync(owner, basket);
+    }
+
+    [Fact]
+    public async Task SomeoneElsesPayment_Should_LookUnknown()
+    {
+        var product = await CreateProductAsync(price: 10m, stock: 5);
+        var owner = await CreateCustomerAsync();
+        var basket = await CreateBasketAsync(owner);
+        await AddItemAsync(owner, basket, product, 2);
+        var payment = PaymentIdOf(await StartPayingAsync(owner, basket));
+        var other = await CreateCustomerAsync();
+
+        foreach (var id in new[] { payment, Guid.NewGuid() })
+        {
+            var error = await QueryErrorAsync(other, $$"""{ payment(id: "{{id}}") { address { name } } }""");
+            error.GetProperty("message").GetString().Should().Be("Payment not found.");
+            error.GetProperty("extensions").GetProperty("code").GetString().Should().Be("NOT_FOUND");
+        }
+
+        var data = await QueryAsync(other, "{ openPayment { id } returnedPayments { id } }");
+        data.GetProperty("openPayment").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
+        data.GetProperty("returnedPayments").GetArrayLength().Should().Be(0);
     }
 
     [Fact]

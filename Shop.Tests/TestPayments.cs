@@ -1,0 +1,66 @@
+using Shop.Domain.Contracts;
+using Shop.Domain.Exceptions;
+
+namespace Shop.Tests;
+
+/// <summary>A payment provider in memory, which the test controls.</summary>
+public class TestPayments : IPaymentProvider
+{
+    private readonly Dictionary<Guid, ProviderPayment> _payments = [];
+
+    public TimeSpan TimeLimit { get; set; } = TimeSpan.FromMinutes(15);
+    public bool IsDown { get; set; }
+    public bool IsHanging { get; set; }
+
+    /// <summary>How often the shop has asked for anything.</summary>
+    public int Requests { get; private set; }
+
+    public void Pay(Guid id) => Set(id, _payments[id] with { State = ProviderPaymentState.Paid });
+    public void Set(Guid id, ProviderPayment payment) => _payments[id] = payment;
+
+    /// <summary>As if the provider had lost its data, or was never asked for a page.</summary>
+    public void Forget(Guid id) => _payments.Remove(id);
+
+    public Task<string> StartAsync(Guid id, decimal amount, DateTimeOffset endsAt)
+    {
+        Answer();
+        _payments.TryAdd(id, new ProviderPayment(ProviderPaymentState.Open, amount));
+        return Task.FromResult($"http://payments.test/pay/{id}");
+    }
+
+    public Task<ProviderPayment?> GetAsync(Guid id)
+    {
+        Answer();
+        return Task.FromResult(_payments.GetValueOrDefault(id));
+    }
+
+    public Task<ProviderPayment?> CloseAsync(Guid id)
+    {
+        Answer();
+        if (_payments.GetValueOrDefault(id) is { State: ProviderPaymentState.Open } open)
+            Set(id, open with { State = ProviderPaymentState.Closed });
+        return Task.FromResult(_payments.GetValueOrDefault(id));
+    }
+
+    public Task RefundAsync(Guid id)
+    {
+        Answer();
+        return _payments.GetValueOrDefault(id)?.State == ProviderPaymentState.Paid
+            ? Task.CompletedTask
+            : throw new InvalidOperationException("Not paid.");
+    }
+
+    public async Task<bool> AnswersAsync(CancellationToken cancellationToken)
+    {
+        if (!IsHanging) return !IsDown;
+
+        await Task.Delay(Timeout.Infinite, cancellationToken).ContinueWith(_ => { }, CancellationToken.None);
+        return false;
+    }
+
+    private void Answer()
+    {
+        Requests++;
+        if (IsDown) throw new PaymentUnavailableException();
+    }
+}

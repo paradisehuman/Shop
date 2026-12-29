@@ -24,13 +24,11 @@ public class CheckoutDiscountTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options);
 
-        var discountRepository = new DiscountRepository(_db);
         _products = new ProductService(new ProductRepository(_db));
         var customerRepository = new CustomerRepository(_db);
-        _baskets = new BasketService(new BasketRepository(_db), _products, discountRepository,
-            new DiscountService(discountRepository), customerRepository);
+        _baskets = new BasketService(new BasketRepository(_db), _products, customerRepository);
         _orders = new OrderService(new OrderRepository(_db), customerRepository, new ProductRepository(_db), new DiscountRepository(_db));
-        _checkout = new CheckoutService(_baskets, _orders);
+        _checkout = Purchases.CreateCheckout(_db, new TestPayments());
     }
 
     [Fact]
@@ -242,7 +240,7 @@ public class CheckoutDiscountTests
     {
         var basket = await CreateBasketAsync(customer);
         await _baskets.AddItemToBasketAsync(basket.Id, customer.Id, product.Id, quantity);
-        await _checkout.CheckoutAsync(basket.Id, customer.Id, TestAddress.Home);
+        await Purchases.BuyAsync(_db, basket.Id, customer.Id);
         return basket;
     }
 }

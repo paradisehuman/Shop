@@ -117,7 +117,7 @@ public class OutboxTests
         product.Update("picture", "Product", "Description", new Price(20m)); // the basket keeps the old price
         product.PutOnSale(false);
         var discount = new Discount(0.05m, "5% off", basket.CustomerId);
-        basket.ApplyDiscount(discount);
+        basket.StartPaying(discount);
         discount.MarkAsUsed();
         basket.CompletePurchase();
 
@@ -125,9 +125,11 @@ public class OutboxTests
         order.Ship();
         var soldOut = new Product(Guid.NewGuid(), "picture", "Product", "Description", new Price(10m), new Stock(0));
         soldOut.ReturnStock(1);
+        var payment = new Payment(basket.CustomerId, basket.Id, new Price(19m), TestAddress.Home, DateTimeOffset.UtcNow);
+        payment.Refuse();
 
         foreach (var domainEvent in basket.DomainEvents.Append(new DiscountCreatedEvent(discount)).Concat(order.DomainEvents)
-                     .Concat(soldOut.DomainEvents))
+                     .Concat(soldOut.DomainEvents).Concat(payment.DomainEvents))
         {
             var stored = new OutboxMessage(domainEvent);
             var readBack = new OutboxMessage(stored.ReadEvent());

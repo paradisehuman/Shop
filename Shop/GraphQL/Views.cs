@@ -54,6 +54,20 @@ public record OrderItemView(Guid ProductId, string ProductTitle, decimal UnitPri
 [GraphQLName("Address")]
 public record AddressView(string Name, string Street, string PostalCode, string City, string Country);
 
+[GraphQLName("Payment")]
+public record PaymentView(
+    Guid Id,
+    PaymentStatus Status,
+    decimal Amount,
+    [property: GraphQLDescription("Null as soon as the order has it, or there will be none.")] AddressView? Address)
+{
+    internal static PaymentView From(Payment payment) => new(payment.Id, payment.Status, payment.Amount.Value,
+        payment.Address is { } to ? new AddressView(to.Name, to.Street, to.PostalCode, to.City, to.Country) : null);
+}
+
+[GraphQLName("OrderPayment")]
+public record OrderPaymentView(PaymentStatus Status, decimal Amount);
+
 [GraphQLName("Order")]
 public record OrderView(
     Guid Id,
@@ -64,6 +78,7 @@ public record OrderView(
     [property: GraphQLDescription("An order without this and without cancelledAt is being prepared.")] DateTimeOffset? ShippedAt,
     DateTimeOffset? CancelledAt,
     [property: GraphQLDescription("If not, cancelling the order takes back the discount for the next purchase.")] bool UsedDiscount,
+    [property: GraphQLDescription("Null for orders that cost nothing, and for those from before the shop took payments.")] OrderPaymentView? Payment,
     IReadOnlyList<OrderItemView> Items)
 {
     /// <summary>For database queries, so only these columns are read.</summary>
@@ -73,6 +88,7 @@ public record OrderView(
             ? null
             : new AddressView(o.Address.Name, o.Address.Street, o.Address.PostalCode, o.Address.City, o.Address.Country),
         o.ShippedAt, o.CancelledAt, o.UsedDiscount,
+        o.Payment == null ? null : new OrderPaymentView(o.Payment.Status, o.Payment.Amount.Value),
         o.Items.Select(i => new OrderItemView(i.ProductId, i.ProductTitle, i.UnitPrice.Value, i.Quantity)).ToList());
 
     internal static readonly Func<Order, OrderView> From = Projection.Compile();

@@ -71,6 +71,11 @@ type Query {
   openBasket: Basket
   order(id: UUID!): Order @cost(weight: "10")
   orders: [Order!] @cost(weight: "10")
+  payment(id: UUID!): Payment @cost(weight: "10")
+  "The payment that the customer has started and not finished, if there is one."
+  openPayment: Payment @cost(weight: "10")
+  "Payments of the last 30 days that gave no order, so that their money went back or is on its way."
+  returnedPayments: [Payment!] @cost(weight: "10")
   "The IDs of the products that the customer gets an email about when they are back."
   stockReminders: [UUID!] @cost(weight: "10")
   "The discount the customer's next checkout will use, if there is one."
@@ -148,6 +153,8 @@ type Order {
   cancelledAt: DateTime
   "If not, cancelling the order takes back the discount for the next purchase."
   usedDiscount: Boolean!
+  "Null for orders that cost nothing, and for those from before the shop took payments."
+  payment: OrderPayment
   items: [OrderItem!]!
 }
 
@@ -156,6 +163,11 @@ type OrderItem {
   productTitle: String!
   unitPrice: Decimal!
   quantity: Int!
+}
+
+type OrderPayment {
+  status: PaymentStatus!
+  amount: Decimal!
 }
 
 "A connection to a list of items."
@@ -186,6 +198,14 @@ type PageInfo {
   startCursor: String
   "When paginating forwards, the cursor to continue."
   endCursor: String
+}
+
+type Payment {
+  id: UUID!
+  status: PaymentStatus!
+  amount: Decimal!
+  "Null as soon as the order has it, or there will be none."
+  address: Address
 }
 
 type Product {
@@ -219,6 +239,15 @@ type ProductsEdge {
 enum BasketStatus {
   ACTIVE
   COMPLETED
+  PAYING
+}
+
+enum PaymentStatus {
+  OPEN
+  NOT_PAID
+  COMPLETED
+  RETURNING
+  RETURNED
 }
 
 "The `DateTime` scalar type represents a date and time with time zone offset information."

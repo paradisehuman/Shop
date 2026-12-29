@@ -28,6 +28,12 @@ variable "mail_port" {
   default     = 8025
 }
 
+variable "payment_port" {
+  description = "Port of the test payment page on this machine."
+  type        = number
+  default     = 8090
+}
+
 variable "dashboard_port" {
   description = "Port of the monitoring dashboard on this machine."
   type        = number
@@ -39,6 +45,13 @@ variable "dashboard_token" {
   type        = string
   sensitive   = true
   default     = "local-dashboard"
+}
+
+variable "payment_key" {
+  description = "What the shop and the test payment provider know each other by, for local development only."
+  type        = string
+  sensitive   = true
+  default     = "local-payments"
 }
 
 variable "sql_password" {

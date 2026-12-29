@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Buys through the running Docker stack and checks sign-in, the admin, prices, price changes, quantities, stock, orders, shipping, errors, emails, products that are back, request limits, simultaneous requests, events and the monitoring.
+# Buys through the running Docker stack and checks sign-in, the admin, prices, price changes, quantities, stock, payments, orders, shipping, errors, emails, products that are back, request limits, simultaneous requests, events and the monitoring.
 # It stops RabbitMQ for a moment, and restarts the API meanwhile, to check that the shop goes on and no event is lost.
+# It also stops the test payment provider for a moment. No real money moves.
 # Start the stack first: docker compose up --build -d
 # If you changed the admin's password or the dashboard's token, set ADMIN_PASSWORD or DASHBOARD_TOKEN here too.
 # For the stack in infra/, set the prefix of its containers: CONTAINER_PREFIX=shop-tf- ./scripts/smoke-test.sh
@@ -79,10 +80,24 @@ expect() {
   fi
 }
 
+# Argument: a basket, and optionally the total that the customer expects. Prints the address of the payment page.
+start_paying() {
+  send POST /checkout "{\"basketId\":\"$1\",${2:+\"expectedTotal\":$2,}$to}" | sed -E 's/.*"paymentUrl":"([^"]+)".*/\1/'
+}
+# Clicks "Pay" on that page. It has no sign-in and gets none of the shop's cookies.
+click_pay() { curl -fsS -m 20 -o /dev/null -d action=pay "$1"; }
+# Goes to the payment page, pays, and comes back to the shop.
+pay() {
+  local url; url=$(start_paying "$1")
+  click_pay "$url"
+  send POST "/api/Payment/${url##*/}/check" '' | grep -F '"completed"' >/dev/null
+}
+paid_orders() { query "SELECT COUNT(*) FROM Orders o JOIN Payments p ON o.PaymentId=p.Id WHERE p.BasketId='$1' AND p.Status='Completed'"; }
+
 buy() {
   basket=$(new_id /api/Basket '')
   send PUT /api/Basket "{\"basketId\":\"$basket\",\"productId\":\"$product\",\"quantity\":1}"
-  send POST /checkout "{\"basketId\":\"$basket\",$to}" >/dev/null
+  pay "$basket"
   total=$(call "$base/api/Basket/get-basket-total-price?basketId=$basket")
 }
 
@@ -196,7 +211,16 @@ expect "stock after taking fewer" "$(query "SELECT Stock FROM Products WHERE Id=
 held_total() { call "$base/api/Basket/get-basket-total-price?basketId=$held"; }
 expect "total of a reserved item after a price change" "$(held_total)" 20
 expect_post_status "status for a checkout with another total" /checkout "{\"basketId\":\"$held\",\"expectedTotal\":30,$to}" 400
-expect_post_status "status for buying a reserved item that went off sale" /checkout "{\"basketId\":\"$held\",\"expectedTotal\":20,$to}" 200
+url=$(start_paying "$held" 20) # a reserved item can be bought although it went off sale
+expect "status for changing a basket while paying for it" "$(quantity_status 1)" 400
+expect "orders before the payment" "$(paid_orders "$held")" 0
+click_pay "$url"
+# This customer never comes back to the shop, so only the provider's message can create the order.
+for _ in $(seq 30); do
+  [ "$(paid_orders "$held")" = 1 ] && break
+  sleep 1
+done
+expect "orders after the message about the payment" "$(paid_orders "$held")" 1
 expect "stock after restocking and that purchase" "$(query "SELECT Stock FROM Products WHERE Id='$changed'")" 3
 
 # Sends the same kind of request for every basket at once and counts how many succeed.
@@ -228,12 +252,32 @@ expect "stock of the last item" "$(query "SELECT Stock FROM Products WHERE Id='$
 basket=$(query "SELECT BasketId FROM BasketItem WHERE ProductId='$last'")
 checkouts=()
 for _ in $(seq 15); do checkouts+=("{\"basketId\":\"$basket\",$to}"); done
-winners=$(count_parallel_successes POST /checkout "${checkouts[@]}")
-expect "successful checkouts of one basket, of 15 at once" "$winners" 1
+count_parallel_successes POST /checkout "${checkouts[@]}" >/dev/null # several can succeed, all with the same payment
+expect "payments from 15 checkouts of one basket at once" "$(query "SELECT COUNT(*) FROM Payments WHERE BasketId='$basket'")" 1
+url=$(start_paying "$basket")
+click_pay "$url"
+checks=()
+for _ in $(seq 15); do checks+=(''); done
+count_parallel_successes POST "/api/Payment/${url##*/}/check" "${checks[@]}" >/dev/null
 expect "orders from those checkouts" "$(query "SELECT COUNT(*) FROM OrderItem i WHERE i.ProductId='$last'")" 1
 
+# Without the payment provider, nothing can be bought, and the basket stays as it was.
+trap 'rm -r "$cookies"; docker start "$(container rabbitmq)" "$(container payments)" >/dev/null 2>&1' EXIT
+basket=$(new_id /api/Basket '')
+send PUT /api/Basket "{\"basketId\":\"$basket\",\"productId\":\"$product\",\"quantity\":1}"
+docker stop "$(container payments)" >/dev/null
+expect_post_status "status for a checkout without the payment provider" /checkout "{\"basketId\":\"$basket\",$to}" 503
+expect "status of the health check then" "$(status "$base/health")" 200
+expect "status for changing the basket after that" "$(status -X PUT -H 'Content-Type: application/json' -d '{"quantity":2}' "$base/api/Basket/$basket/items/$product")" 200
+docker start "$(container payments)" >/dev/null
+for _ in $(seq 30); do
+  call "$base/health" | grep -F '"payment":"Healthy"' >/dev/null && break
+  sleep 1
+done
+pay "$basket"
+expect "orders after the payment provider came back" "$(paid_orders "$basket")" 1
+
 who=shopper
-trap 'rm -r "$cookies"; docker start "$(container rabbitmq)" >/dev/null 2>&1' EXIT
 remind() { status -X PUT "$base/api/Product/$last/reminder"; }
 expect "status for asking for an email about a sold-out product" "$(remind)" 200
 docker stop "$(container rabbitmq)" >/dev/null

@@ -38,6 +38,7 @@
 
     <ItemGroup>
       <ProjectReference Include="..\Shop\Shop.csproj" />
+      <ProjectReference Include="..\fake-payments\FakePayments.csproj" />
     </ItemGroup>
 
 </Project>

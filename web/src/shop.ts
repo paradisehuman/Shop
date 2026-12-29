@@ -79,6 +79,17 @@ const BasketQuery = graphql(`
         }
       }
     }
+    openPayment {
+      id
+      amount
+      address {
+        name
+        street
+        postalCode
+        city
+        country
+      }
+    }
   }
 `)
 
@@ -99,6 +110,32 @@ const DiscountQuery = graphql(`
   }
 `)
 
+const PaymentQuery = graphql(`
+  query Payment($id: UUID!) {
+    payment(id: $id) {
+      status
+      amount
+      address {
+        name
+        street
+        postalCode
+        city
+        country
+      }
+    }
+  }
+`)
+
+const ReturnedPaymentsQuery = graphql(`
+  query ReturnedPayments {
+    returnedPayments {
+      id
+      status
+      amount
+    }
+  }
+`)
+
 const StockRemindersQuery = graphql(`
   query StockReminders {
     stockReminders
@@ -114,6 +151,9 @@ const OrdersQuery = graphql(`
       shippedAt
       cancelledAt
       usedDiscount
+      payment {
+        status
+      }
       address {
         name
         street
@@ -195,8 +235,40 @@ function useMine<T>(name: string, queryFn: () => Promise<T>) {
   return useQuery({ queryKey: [name, me?.email], queryFn, enabled: !!me })
 }
 
-/** The open basket, or null if there is none. */
-export const useBasket = () => useMine('basket', async () => (await query(BasketQuery, {})).openBasket ?? null)
+/** The open basket, or null if there is none. With a payment, it can't be changed until that is finished or stopped. */
+export const useBasket = () =>
+  useMine('basket', async () => {
+    const { openBasket, openPayment } = await query(BasketQuery, {})
+    return openBasket ? { ...openBasket, payment: openPayment ?? null } : null
+  })
+
+/** The address of a payment that was not paid. Null without an ID, and for the payment of someone else. */
+export const useUnpaidAddress = (paymentId?: string) =>
+  useMine(`unpaidAddress ${paymentId}`, async () =>
+    paymentId ? query(PaymentQuery, { id: paymentId }).then(({ payment }) => payment?.address ?? null, () => null) : null,
+  )
+
+/** Payments that gave no order. Their money went back or is on its way. */
+export const useReturnedPayments = () =>
+  useMine('returnedPayments', async () => (await query(ReturnedPaymentsQuery, {})).returnedPayments ?? [])
+
+/** Asks the shop how a payment ended, and again every three seconds until it knows. */
+export function useCheckedPayment(id: string) {
+  const client = useQueryClient()
+  const { data: me } = useMe()
+  return useQuery({
+    queryKey: ['checkedPayment', me?.email, id],
+    queryFn: async () => {
+      await change('POST', `/api/Payment/${id}/check`)
+      const { payment } = await query(PaymentQuery, { id })
+      // The basket and the orders are different now. The next page must not show the old ones first.
+      if (payment?.status !== 'OPEN') await client.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'checkedPayment' })
+      return payment ?? null
+    },
+    refetchInterval: ({ state }) => (state.data?.status === 'OPEN' ? 3000 : false),
+    enabled: !!me,
+  })
+}
 
 /** The discount that the next checkout will use, or null if there is none. */
 export const useDiscount = () => useMine('discount', async () => (await query(DiscountQuery, {})).activeDiscount ?? null)
@@ -335,9 +407,18 @@ export const useChangeQuantity = () =>
 
 export type Address = { name: string; street: string; postalCode: string; city: string; country: string }
 
+/** Gives the address of the payment page, or null if there is nothing to pay. Also continues an open payment. */
 export const useCheckout = () =>
   useChange(async (purchase: { basketId: string; address: Address; expectedTotal: number }) => {
-    await change('POST', '/checkout', purchase)
+    const { paymentUrl } = await change<{ paymentUrl: string | null }>('POST', '/checkout', purchase)
+    return paymentUrl
+  })
+
+/** Gives the status that the payment has now: it may have been paid a moment before. */
+export const useStopPaying = () =>
+  useChange(async (paymentId: string) => {
+    const { status } = await change<{ status: string }>('POST', `/api/Payment/${paymentId}/stop`)
+    return status
   })
 
 /** Only the admin can ship. As one hook, it has one result to show at a time. */
@@ -384,7 +465,7 @@ export const useChangeProduct = () =>
 const scope = { id: 'shop' }
 
 /** Runs a change, then reloads what is on screen. It also reloads after an error, which often means old data. */
-function useChange<TInput = void>(mutationFn: (input: TInput) => Promise<void>) {
+function useChange<TInput = void, TResult = void>(mutationFn: (input: TInput) => Promise<TResult>) {
   const client = useQueryClient()
   return useMutation({
     mutationFn,
@@ -396,7 +477,7 @@ function useChange<TInput = void>(mutationFn: (input: TInput) => Promise<void>) 
 async function addToBasket(productId: string) {
   // Asks again instead of using the basket on screen, which may have been bought on another device.
   const { openBasket } = await query(BasketIdQuery, {})
-  const basketId = openBasket?.id ?? (await change('POST', '/api/Basket'))
+  const basketId = openBasket?.id ?? (await change<{ id: string }>('POST', '/api/Basket')).id
   await change('PUT', '/api/Basket', { basketId, productId, quantity: 1 })
 }
 

@@ -145,7 +145,7 @@ public class ManageProductsTests(ShopApiFactory factory) : ApiTestBase(factory)
         await ExpectErrorAsync(await CheckoutAsync(customer, basket, expectedTotal: 20m), 400,
             "The total has changed. Nothing was bought. Check the new total and try again.");
         (await StockAsync(product)).Should().Be(5);
-        (await CheckoutAsync(customer, basket, expectedTotal: 30m)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await PurchaseAsync(customer, basket, expectedTotal: 30m);
 
         await UpdateAsync(admin, product, price: 99m);
         var order = (await customer.GetFromJsonAsync<List<OrderResponse>>("/api/Order"))!.Single();
@@ -164,7 +164,7 @@ public class ManageProductsTests(ShopApiFactory factory) : ApiTestBase(factory)
         var basket = await CreateBasketAsync(customer);
         await AddItemAsync(customer, basket, product, 1);
 
-        (await CheckoutAsync(customer, basket, expectedTotal: 18.91m)).StatusCode.Should().Be(HttpStatusCode.OK); // 18.905
+        await PurchaseAsync(customer, basket, expectedTotal: 18.91m); // 18.905
 
         (await customer.GetFromJsonAsync<List<OrderResponse>>("/api/Order"))![0].TotalPrice.Should().Be(18.91m);
     }

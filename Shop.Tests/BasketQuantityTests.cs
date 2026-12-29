@@ -14,7 +14,6 @@ public class BasketQuantityTests
 {
     private readonly ShopDbContext _db;
     private readonly BasketService _baskets;
-    private readonly CheckoutService _checkout;
     private readonly Guid _customer;
 
     public BasketQuantityTests()
@@ -23,10 +22,7 @@ public class BasketQuantityTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options);
         var customers = new CustomerRepository(_db);
-        var discounts = new DiscountRepository(_db);
-        _baskets = new BasketService(new BasketRepository(_db), new ProductService(new ProductRepository(_db)), discounts,
-            new DiscountService(discounts), customers);
-        _checkout = new CheckoutService(_baskets, new OrderService(new OrderRepository(_db), customers, new ProductRepository(_db), new DiscountRepository(_db)));
+        _baskets = new BasketService(new BasketRepository(_db), new ProductService(new ProductRepository(_db)), customers);
 
         var customer = new Customer("Test");
         _db.Add(customer);
@@ -97,7 +93,7 @@ public class BasketQuantityTests
         await _baskets.ChangeQuantityAsync(basket, _customer, await LampAsync(), 2);
 
         await ExpectAsync(basket, quantity: 2, left: 2, unitPrice: 100m, isReserved: false);
-        await _checkout.CheckoutAsync(basket, _customer, TestAddress.Home);
+        await Purchases.BuyAsync(_db, basket, _customer);
         await ExpectAsync(basket, quantity: 2, left: 0, unitPrice: 100m, isReserved: true);
     }
 
@@ -157,7 +153,7 @@ public class BasketQuantityTests
     public async Task CompletedBasket_Should_StayAsItIs()
     {
         var basket = await CreateBasketAsync(quantity: 2, left: 5);
-        await _checkout.CheckoutAsync(basket, _customer, TestAddress.Home);
+        await Purchases.BuyAsync(_db, basket, _customer);
         var lamp = await LampAsync();
 
         var act = () => _baskets.ChangeQuantityAsync(basket, _customer, lamp, 1);

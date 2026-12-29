@@ -58,8 +58,7 @@ public class Basket : IAggregateRoot, IHasDomainEvents
     /// <summary>Returns the item, whose stock the caller has to take.</summary>
     public BasketItem AddItem(Product product, int quantity)
     {
-        if (Status != BasketStatus.Active)
-            throw new BusinessRuleException("Cannot add items to a completed basket.");
+        ExpectActive("Cannot add items to a completed basket.");
         if (quantity <= 0)
             throw new BusinessRuleException("Quantity must be greater than zero.");
         if (!product.IsOnSale)
@@ -86,8 +85,7 @@ public class Basket : IAggregateRoot, IHasDomainEvents
     /// <summary>Sets how many of an item the customer wants, and takes or returns the stock for it.</summary>
     public void ChangeQuantity(Guid productId, int quantity)
     {
-        if (Status != BasketStatus.Active)
-            throw new BusinessRuleException("Cannot change a completed basket.");
+        ExpectActive("Cannot change a completed basket.");
         if (quantity <= 0)
             throw new BusinessRuleException("Quantity must be greater than zero.");
 
@@ -121,8 +119,7 @@ public class Basket : IAggregateRoot, IHasDomainEvents
 
     public void RemoveItem(Guid productId)
     {
-        if (Status != BasketStatus.Active)
-            throw new BusinessRuleException("Cannot add items to a completed basket.");
+        ExpectActive("Cannot add items to a completed basket.");
 
         var item = Items.FirstOrDefault(i => i.Product.Id == productId);
         if (item != null)
@@ -136,8 +133,7 @@ public class Basket : IAggregateRoot, IHasDomainEvents
     /// <summary>Puts the stock back on sale. The items stay, so the customer can still buy them later.</summary>
     public void ReleaseItems()
     {
-        if (Status != BasketStatus.Active)
-            throw new BusinessRuleException("Cannot release a completed basket.");
+        ExpectActive("Cannot release a completed basket.");
         if (!Items.Any(i => i.IsReserved)) return;
 
         Items.ForEach(i => i.Release());
@@ -161,23 +157,45 @@ public class Basket : IAggregateRoot, IHasDomainEvents
         Items.ForEach(i => i.Reserve());
     }
 
-    public void ApplyDiscount(Discount discount)
+    /// <summary>Locks the basket until the customer has paid or not. The total includes the discount, but doesn't use it up.</summary>
+    public void StartPaying(Discount? discount)
     {
-        if (Status != BasketStatus.Active)
-            throw new BusinessRuleException("Cannot apply discount to a completed basket.");
+        ExpectActive("Cannot pay for a completed basket.");
 
         Discount = discount;
+        Status = BasketStatus.Paying;
+        LastChangedAt = DateTimeOffset.UtcNow;
+    }
 
-        AddDomainEvent(new DiscountAppliedEvent(this, discount));
+    /// <summary>
+    /// Unlocks the basket at its full price. This is no change of the basket, so its stock is held no longer than after any
+    /// other checkout.
+    /// </summary>
+    public void StopPaying()
+    {
+        if (Status != BasketStatus.Paying)
+            throw new BusinessRuleException("Nobody is paying for this basket.");
+
+        Discount = null;
+        Status = BasketStatus.Active;
     }
 
     public void CompletePurchase()
     {
-        if (Status != BasketStatus.Active)
-            throw new BusinessRuleException("Basket is already completed.");
+        if (Status != BasketStatus.Paying)
+            throw new BusinessRuleException("Only a basket that is being paid can be completed.");
 
         Status = BasketStatus.Completed;
+        if (Discount != null) AddDomainEvent(new DiscountAppliedEvent(this, Discount));
         AddDomainEvent(new BasketCompletedEvent(this));
+    }
+
+    private void ExpectActive(string messageIfCompleted)
+    {
+        if (Status == BasketStatus.Paying)
+            throw new BusinessRuleException("You're paying for this basket. Finish or stop paying before you change it.");
+        if (Status != BasketStatus.Active)
+            throw new BusinessRuleException(messageIfCompleted);
     }
 
     [JsonIgnore]

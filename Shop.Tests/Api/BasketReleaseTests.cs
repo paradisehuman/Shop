@@ -26,7 +26,7 @@ public class BasketReleaseTests(ShopApiFactory factory) : ApiTestBase(factory)
         (await IsReservedAsync(abandoned)).Should().BeFalse();
         (await IsReservedAsync(inUse)).Should().BeTrue();
 
-        (await CheckoutAsync(customer, abandoned)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await PurchaseAsync(customer, abandoned);
         (await StockAsync(product)).Should().Be(2);
     }
 
@@ -62,11 +62,15 @@ public class BasketReleaseTests(ShopApiFactory factory) : ApiTestBase(factory)
         var statuses = (await Task.WhenAll(responses)).Select(r => r.StatusCode).ToList();
 
         statuses.Should().BeSubsetOf([HttpStatusCode.OK, HttpStatusCode.Conflict]);
-        foreach (var (basket, _, product) in baskets)
+        foreach (var (basket, customer, product) in baskets)
         {
             var reserved = await IsReservedAsync(basket);
             (await StockAsync(product)).Should().Be(reserved ? 3 : 5);
-            if (await IsCompletedAsync(basket)) reserved.Should().BeTrue();
+            if (!await IsBeingPaidAsync(basket)) continue;
+
+            reserved.Should().BeTrue();
+            await PurchaseAsync(customer, basket); // continues the payment
+            (await StockAsync(product)).Should().Be(3);
         }
     }
 
@@ -91,6 +95,6 @@ public class BasketReleaseTests(ShopApiFactory factory) : ApiTestBase(factory)
     private Task<bool> IsReservedAsync(Guid basket) =>
         Factory.QueryAsync(db => db.Baskets.Where(b => b.Id == basket).SelectMany(b => b.Items).Select(i => i.IsReserved).SingleAsync());
 
-    private Task<bool> IsCompletedAsync(Guid basket) =>
-        Factory.QueryAsync(db => db.Baskets.AnyAsync(b => b.Id == basket && b.Status == BasketStatus.Completed));
+    private Task<bool> IsBeingPaidAsync(Guid basket) =>
+        Factory.QueryAsync(db => db.Baskets.AnyAsync(b => b.Id == basket && b.Status == BasketStatus.Paying));
 }

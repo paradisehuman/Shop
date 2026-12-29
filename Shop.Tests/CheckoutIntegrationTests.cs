@@ -27,13 +27,10 @@ public class CheckoutIntegrationTests
         var basketRepository = new BasketRepository(_dbContext);
         var productRepository = new ProductRepository(_dbContext);
         var customerRepository = new CustomerRepository(_dbContext);
-        var discountRepository = new DiscountRepository(_dbContext);
 
         // Set up services
         _productService = new ProductService(productRepository);
-        var discountService = new DiscountService(discountRepository);
-        _basketService = new BasketService(basketRepository, _productService, discountRepository, discountService,
-            customerRepository);
+        _basketService = new BasketService(basketRepository, _productService, customerRepository);
     }
 
     [Fact]
@@ -58,7 +55,7 @@ public class CheckoutIntegrationTests
         await _dbContext.SaveChangesAsync(); // Save basket and stock changes to DB
 
         // 4. Checkout the Basket
-        await _basketService.CompletePurchase(basket.Id, customer.Id);
+        await Purchases.BuyAsync(_dbContext, basket.Id, customer.Id);
         await _dbContext.SaveChangesAsync(); // Finalize checkout transaction
 
         // 5. Verify the Results

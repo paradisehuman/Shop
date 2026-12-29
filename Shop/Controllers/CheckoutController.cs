@@ -10,11 +10,14 @@ namespace Shop.Controllers;
 public class CheckoutController(ICheckoutService checkoutService) : ControllerBase
 {
     [HttpPost("checkout")]
-    public async Task<IActionResult> Checkout(CheckoutRequest request)
+    public async Task<ActionResult<CheckoutResponse>> Checkout(CheckoutRequest request)
     {
-        await checkoutService.CheckoutAsync(request.BasketId, User.GetCustomerId(), request.Address.ToAddress(),
+        var paymentUrl = await checkoutService.CheckoutAsync(request.BasketId, User.GetCustomerId(), request.Address.ToAddress(),
             request.ExpectedTotal);
 
-        return Ok("Purchase completed and discount for next purchase granted.");
+        return Ok(new CheckoutResponse(paymentUrl));
     }
 }
+
+/// <param name="PaymentUrl">Where the customer pays. Null if the order costs nothing and is already created.</param>
+public record CheckoutResponse(string? PaymentUrl);

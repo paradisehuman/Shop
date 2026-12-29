@@ -111,12 +111,26 @@ public class CancellingTests(ShopApiFactory factory) : ApiTestBase(factory)
             var basket = await CreateBasketAsync(customer);
             await AddItemAsync(customer, basket, product, 1);
 
-            await Task.WhenAll(CancelAsync(customer, first), CheckoutAsync(customer, basket));
+            // Half of the time while the payment starts, and half of the time while it is finished.
+            if (i % 2 == 0)
+            {
+                var checkout = StartPayingAsync(customer, basket);
+                await Task.WhenAll(CancelAsync(customer, first), checkout);
+                await RunningPayments.PayAsync(await checkout);
+                await CheckAsync(customer, PaymentIdOf(await checkout));
+            }
+            else
+            {
+                var url = await StartPayingAsync(customer, basket);
+                await RunningPayments.PayAsync(url); // the provider's message races too
+                await Task.WhenAll(CancelAsync(customer, first), CheckAsync(customer, PaymentIdOf(url)));
+            }
 
             // As in the other tests with this name: a discount waits exactly if a purchase without one is left.
             var orders = (await QueryAsync(customer, "{ orders { cancelledAt usedDiscount } activeDiscount { value } }"));
             var fullPrice = orders.GetProperty("orders").EnumerateArray()
                 .Count(o => o.GetProperty("cancelledAt").ValueKind == JsonValueKind.Null && !o.GetProperty("usedDiscount").GetBoolean());
+            orders.GetProperty("orders").GetArrayLength().Should().Be(2);
             var waiting = orders.GetProperty("activeDiscount").ValueKind == JsonValueKind.Null ? 0 : 1;
             waiting.Should().Be(fullPrice);
 

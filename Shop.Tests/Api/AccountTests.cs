@@ -81,7 +81,7 @@ public class AccountTests(ShopApiFactory factory) : ApiTestBase(factory)
         var open = (await QueryAsync(phone, "{ openBasket { id items { quantity } } }")).GetProperty("openBasket");
         open.GetProperty("id").GetGuid().Should().Be(basket);
         open.GetProperty("items")[0].GetProperty("quantity").GetInt32().Should().Be(2);
-        (await CheckoutAsync(phone, basket)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await PurchaseAsync(phone, basket);
         (await QueryAsync(Client, "{ openBasket { id } }")).GetProperty("openBasket").ValueKind
             .Should().Be(System.Text.Json.JsonValueKind.Null);
     }

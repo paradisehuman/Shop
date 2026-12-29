@@ -1,12 +1,16 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { money } from '../money'
-import { useBasket, useChangeQuantity, useRemoveFromBasket } from '../shop'
+import { OpenPayment } from '../OpenPayment'
+import { useBasket, useChangeQuantity, useCheckout, useRemoveFromBasket, useStopPaying } from '../shop'
 import { ChangeError, LoadError, Loading, ProductPicture } from '../ui'
 
 export function BasketPage() {
   const { data: basket, error, refetch } = useBasket()
   const remove = useRemoveFromBasket()
+  // Both are for an open payment.
+  const checkout = useCheckout()
+  const stop = useStopPaying()
   const released = basket?.items.some((item) => !item.isReserved)
   const short = basket?.items.some(isShort)
 
@@ -14,7 +18,7 @@ export function BasketPage() {
     <>
       <title>Basket · Shop</title>
       <h1>Basket</h1>
-      <ChangeError error={remove.error} />
+      <ChangeError error={remove.error ?? checkout.error ?? stop.error} />
       {error ? (
         <LoadError error={error} onRetry={refetch} />
       ) : basket === undefined ? (
@@ -33,24 +37,28 @@ export function BasketPage() {
           <div className="split">
             <ul className="lines">
               {basket.items.map((item) => (
-                <BasketLine key={item.product.id} basketId={basket.id} item={item} remove={remove} />
+                <BasketLine key={item.product.id} basketId={basket.id} item={item} remove={remove} isLocked={!!basket.payment} />
               ))}
             </ul>
-            <div className="card">
-              <p className="total">
-                <span>Total</span>
-                <strong>{money(basket.totalPrice)}</strong>
-              </p>
-              {short ? (
-                <button type="button" className="button" disabled>
-                  Go to checkout
-                </button>
-              ) : (
-                <Link to="/checkout" className="button">
-                  Go to checkout
-                </Link>
-              )}
-            </div>
+            {basket.payment ? (
+              <OpenPayment basketId={basket.id} payment={basket.payment} checkout={checkout} stop={stop} />
+            ) : (
+              <div className="card">
+                <p className="total">
+                  <span>Total</span>
+                  <strong>{money(basket.totalPrice)}</strong>
+                </p>
+                {short ? (
+                  <button type="button" className="button" disabled>
+                    Go to checkout
+                  </button>
+                ) : (
+                  <Link to="/checkout" className="button">
+                    Go to checkout
+                  </Link>
+                )}
+              </div>
+            )}
           </div>
         </>
       )}
@@ -60,9 +68,9 @@ export function BasketPage() {
 
 type Item = NonNullable<ReturnType<typeof useBasket>['data']>['items'][number]
 
-type LineProps = { basketId: string; item: Item; remove: ReturnType<typeof useRemoveFromBasket> }
+type LineProps = { basketId: string; item: Item; remove: ReturnType<typeof useRemoveFromBasket>; isLocked: boolean }
 
-function BasketLine({ basketId, item, remove }: LineProps) {
+function BasketLine({ basketId, item, remove, isLocked }: LineProps) {
   const { product, quantity, unitPrice } = item
   const change = useChangeQuantity()
   // The number clicked last, until it is saved: the next click continues from there. It has its own state
@@ -87,39 +95,41 @@ function BasketLine({ basketId, item, remove }: LineProps) {
         {isShort(item) && <p className="short">{missingText(product)}</p>}
       </div>
       <strong>{money(quantity * unitPrice)}</strong>
-      <div className="actions">
-        <div className="stepper" role="group" aria-label={`Quantity of ${product.title}`}>
+      {!isLocked && (
+        <div className="actions">
+          <div className="stepper" role="group" aria-label={`Quantity of ${product.title}`}>
+            <button
+              type="button"
+              className="quiet"
+              aria-label={`One fewer ${product.title}`}
+              disabled={wanted === 1}
+              onClick={() => take(wanted - 1)}
+            >
+              −
+            </button>
+            <span aria-live="polite">{wanted}</span>
+            <button
+              type="button"
+              className="quiet"
+              aria-label={`One more ${product.title}`}
+              onClick={() => take(wanted + 1)}
+            >
+              +
+            </button>
+          </div>
           <button
             type="button"
             className="quiet"
-            aria-label={`One fewer ${product.title}`}
-            disabled={wanted === 1}
-            onClick={() => take(wanted - 1)}
+            aria-label={`Remove ${product.title}`}
+            disabled={remove.isPending}
+            onClick={() => remove.mutate({ basketId, productId: product.id })}
           >
-            −
-          </button>
-          <span aria-live="polite">{wanted}</span>
-          <button
-            type="button"
-            className="quiet"
-            aria-label={`One more ${product.title}`}
-            onClick={() => take(wanted + 1)}
-          >
-            +
+            Remove
           </button>
         </div>
-        <button
-          type="button"
-          className="quiet"
-          aria-label={`Remove ${product.title}`}
-          disabled={remove.isPending}
-          onClick={() => remove.mutate({ basketId, productId: product.id })}
-        >
-          Remove
-        </button>
-      </div>
+      )}
       {/* Below the buttons, which would otherwise move away from the pointer when this disappears. */}
-      {product.isOnSale && product.price !== unitPrice && (
+      {!isLocked && product.isOnSale && product.price !== unitPrice && (
         <p className="muted">Adding more changes all of them to today's price, {money(product.price)}.</p>
       )}
       <ChangeError error={change.error} />

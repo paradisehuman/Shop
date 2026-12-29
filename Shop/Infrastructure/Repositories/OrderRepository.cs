@@ -14,7 +14,7 @@ public class OrderRepository(ShopDbContext dbContext) : IOrderRepository
 
     public Task<Order?> GetByIdAsync(Guid id)
     {
-        return dbContext.Orders.AsNoTracking().Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id);
+        return dbContext.Orders.AsNoTracking().Include(o => o.Items).Include(o => o.Payment).FirstOrDefaultAsync(o => o.Id == id);
     }
 
     public Task<Order?> FindAsync(Guid id)
@@ -31,6 +31,7 @@ public class OrderRepository(ShopDbContext dbContext) : IOrderRepository
     {
         return dbContext.Orders.AsNoTracking()
             .Include(o => o.Items)
+            .Include(o => o.Payment)
             .Where(o => o.CustomerId == customerId)
             .OrderByDescending(o => o.CreatedAt)
             .ThenBy(o => o.Id)

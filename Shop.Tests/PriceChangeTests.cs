@@ -24,11 +24,9 @@ public class PriceChangeTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options);
         var customers = new CustomerRepository(_db);
-        var discounts = new DiscountRepository(_db);
-        _baskets = new BasketService(new BasketRepository(_db), new ProductService(new ProductRepository(_db)), discounts,
-            new DiscountService(discounts), customers);
+        _baskets = new BasketService(new BasketRepository(_db), new ProductService(new ProductRepository(_db)), customers);
         _orders = new OrderService(new OrderRepository(_db), customers, new ProductRepository(_db), new DiscountRepository(_db));
-        _checkout = new CheckoutService(_baskets, _orders);
+        _checkout = Purchases.CreateCheckout(_db, new TestPayments());
 
         var customer = new Customer("Test");
         _db.Add(customer);
@@ -45,7 +43,7 @@ public class PriceChangeTests
         await SetPriceAsync(lamp, 150m);
 
         await ExpectPricesAsync(basket, unitPrice: 100m, total: 200m);
-        await _checkout.CheckoutAsync(basket, _customer, TestAddress.Home);
+        await Purchases.BuyAsync(_db, basket, _customer);
         await ExpectOrderAsync(unitPrice: 100m, total: 200m);
     }
 
@@ -61,7 +59,7 @@ public class PriceChangeTests
         await SetPriceAsync(lamp, 80m);
         await ExpectPricesAsync(basket, unitPrice: 80m, total: 160m);
 
-        await _checkout.CheckoutAsync(basket, _customer, TestAddress.Home);
+        await Purchases.BuyAsync(_db, basket, _customer);
         await SetPriceAsync(lamp, 500m);
 
         await ExpectOrderAsync(unitPrice: 80m, total: 160m);
@@ -89,8 +87,8 @@ public class PriceChangeTests
     public async Task DiscountTotal_Should_StayTheSame()
     {
         var lamp = await CreateProductAsync("Lamp", 100m);
-        await _checkout.CheckoutAsync(await CreateBasketAsync(lamp, 1), _customer, TestAddress.Home);
-        await _checkout.CheckoutAsync(await CreateBasketAsync(lamp, 1), _customer, TestAddress.Home);
+        await Purchases.BuyAsync(_db, await CreateBasketAsync(lamp, 1), _customer);
+        await Purchases.BuyAsync(_db, await CreateBasketAsync(lamp, 1), _customer);
 
         await SetPriceAsync(lamp, 1000m);
 
@@ -112,7 +110,7 @@ public class PriceChangeTests
         _db.ChangeTracker.Clear();
         (await _db.Orders.AnyAsync()).Should().BeFalse();
         (await _db.Products.SingleAsync()).Stock.Quantity.Should().Be(10);
-        await _checkout.CheckoutAsync(basket, _customer, TestAddress.Home, expectedTotal: 300m);
+        await Purchases.BuyAsync(_db, basket, _customer, expectedTotal: 300m);
     }
 
     [Theory]
@@ -122,9 +120,9 @@ public class PriceChangeTests
     public async Task Checkout_Should_CompareTotalsInWholeCents(int price, int quantity, int shown)
     {
         var lamp = await CreateProductAsync("Lamp", price / 100m);
-        await _checkout.CheckoutAsync(await CreateBasketAsync(lamp, 1), _customer, TestAddress.Home); // earns the discount
+        await Purchases.BuyAsync(_db, await CreateBasketAsync(lamp, 1), _customer); // earns the discount
 
-        var act = async () => await _checkout.CheckoutAsync(await CreateBasketAsync(lamp, quantity), _customer, TestAddress.Home, shown / 100m);
+        var act = async () => await Purchases.BuyAsync(_db, await CreateBasketAsync(lamp, quantity), _customer, shown / 100m);
 
         await act.Should().NotThrowAsync();
     }
@@ -142,7 +140,7 @@ public class PriceChangeTests
         (await addMore.Should().ThrowAsync<BusinessRuleException>()).Which.Message.Should().Be("Lamp is no longer on sale.");
         _db.ChangeTracker.Clear();
         (await _db.Products.SingleAsync()).Stock.Quantity.Should().Be(9);
-        await _checkout.CheckoutAsync(basket, _customer, TestAddress.Home);
+        await Purchases.BuyAsync(_db, basket, _customer);
         await ExpectOrderAsync(unitPrice: 100m, total: 100m);
     }
 

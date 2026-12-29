@@ -8,6 +8,7 @@ using Shop.Infrastructure.Cleanup;
 using Shop.Infrastructure.Email;
 using Shop.Infrastructure.Options;
 using Shop.Infrastructure.Outbox;
+using Shop.Infrastructure.Payments;
 
 namespace Shop.Tests;
 
@@ -15,7 +16,7 @@ public class BackgroundServiceTests
 {
     private static readonly TimeSpan Soon = TimeSpan.FromMilliseconds(1);
 
-    public static TheoryData<string> Services => ["outbox", "baskets", "cleanup", "email"];
+    public static TheoryData<string> Services => ["outbox", "baskets", "cleanup", "email", "payment"];
 
     [Theory]
     [MemberData(nameof(Services))]
@@ -29,6 +30,8 @@ public class BackgroundServiceTests
             "baskets" => new BasketReleaseBackgroundService(work,
                 Options.Create(new BasketReservationOptions { CheckInterval = Soon }), NullLogger<BasketReleaseBackgroundService>.Instance),
             "email" => new EmailBackgroundService(work, NullLogger<EmailBackgroundService>.Instance),
+            "payment" => new PaymentBackgroundService(work,
+                Options.Create(new PaymentOptions { CheckInterval = Soon, RetryInterval = Soon }), NullLogger<PaymentBackgroundService>.Instance),
             _ => new CleanupBackgroundService(work,
                 Options.Create(new CleanupOptions { Interval = Soon }), NullLogger<CleanupBackgroundService>.Instance)
         };

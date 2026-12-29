@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Shop.Domain.Contracts;
 using Shop.Domain.Entities;
 using Shop.Domain.Events;
@@ -20,6 +21,7 @@ public class ShopDbContext : IdentityUserContext<Account, Guid>, IDataProtection
     public DbSet<Customer> Customers { get; set; }
     public DbSet<Discount> Discounts { get; set; }
     public DbSet<Order> Orders { get; set; }
+    public DbSet<Payment> Payments { get; set; }
     public DbSet<StockReminder> StockReminders { get; set; }
     public DbSet<OutboxMessage> OutboxMessages { get; set; }
     public DbSet<InboxMessage> InboxMessages { get; set; }
@@ -84,7 +86,7 @@ public class ShopDbContext : IdentityUserContext<Account, Guid>, IDataProtection
         modelBuilder.Ignore<DomainEvent>();
 
         // SQL Server changes this value on every update. A save fails if another request changed the row first.
-        foreach (var type in new[] { typeof(Product), typeof(Basket), typeof(Discount), typeof(Order) })
+        foreach (var type in new[] { typeof(Product), typeof(Basket), typeof(Discount), typeof(Order), typeof(Payment) })
         {
             modelBuilder.Entity(type).Property<byte[]>("RowVersion").IsRowVersion();
         }
@@ -116,14 +118,10 @@ public class ShopDbContext : IdentityUserContext<Account, Guid>, IDataProtection
         modelBuilder.Entity<Order>()
             .OwnsOne(o => o.TotalPrice, p => { p.Property(x => x.Value).HasColumnName("TotalPrice").IsRequired(); });
 
-        modelBuilder.Entity<Order>().OwnsOne(o => o.Address, a =>
-        {
-            a.Property(x => x.Name).HasMaxLength(Address.MaxLength).IsRequired();
-            a.Property(x => x.Street).HasMaxLength(Address.MaxLength).IsRequired();
-            a.Property(x => x.PostalCode).HasMaxLength(Address.MaxLength).IsRequired();
-            a.Property(x => x.City).HasMaxLength(Address.MaxLength).IsRequired();
-            a.Property(x => x.Country).HasMaxLength(Address.MaxLength).IsRequired();
-        });
+        modelBuilder.Entity<Order>().OwnsOne(o => o.Address, ConfigureAddress);
+
+        // One payment can never have two orders.
+        modelBuilder.Entity<Order>().HasOne(o => o.Payment).WithOne().HasForeignKey<Order>("PaymentId");
 
         // For the admin's list. It holds only the few orders that still have to be sent.
         modelBuilder.Entity<Order>().HasIndex(o => o.CreatedAt).HasFilter("[ShippedAt] IS NULL AND [CancelledAt] IS NULL");
@@ -136,6 +134,16 @@ public class ShopDbContext : IdentityUserContext<Account, Guid>, IDataProtection
 
         modelBuilder.Entity<OrderItem>()
             .OwnsOne(i => i.UnitPrice, p => { p.Property(x => x.Value).HasColumnName("UnitPrice").IsRequired(); });
+
+        modelBuilder.Entity<Payment>()
+            .OwnsOne(p => p.Amount, p => { p.Property(x => x.Value).HasColumnName("Amount").IsRequired(); });
+        modelBuilder.Entity<Payment>().Navigation(p => p.Amount).IsRequired();
+        modelBuilder.Entity<Payment>().OwnsOne(p => p.Address, ConfigureAddress);
+        modelBuilder.Entity<Payment>().Property(p => p.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+
+        // A customer has at most one open payment, also when several requests start one at the same moment.
+        modelBuilder.Entity<Payment>().HasIndex(p => p.CustomerId).IsUnique().HasFilter("[Status] = 'Open'");
+        modelBuilder.Entity<Payment>().HasIndex(p => p.Status); // for the background jobs
 
         modelBuilder.Entity<Discount>()
             .Property(d => d.Title)
@@ -166,5 +174,14 @@ public class ShopDbContext : IdentityUserContext<Account, Guid>, IDataProtection
             .Property(b => b.Status)
             .HasConversion<string>()
             .IsRequired();
+    }
+
+    private static void ConfigureAddress<T>(OwnedNavigationBuilder<T, Address> address) where T : class
+    {
+        address.Property(x => x.Name).HasMaxLength(Address.MaxLength).IsRequired();
+        address.Property(x => x.Street).HasMaxLength(Address.MaxLength).IsRequired();
+        address.Property(x => x.PostalCode).HasMaxLength(Address.MaxLength).IsRequired();
+        address.Property(x => x.City).HasMaxLength(Address.MaxLength).IsRequired();
+        address.Property(x => x.Country).HasMaxLength(Address.MaxLength).IsRequired();
     }
 }

@@ -70,7 +70,7 @@ public class StockReminderTests(ShopApiFactory factory) : ApiTestBase(factory)
                     .ExecuteUpdateAsync(set => set.SetProperty(b => b.LastChangedAt, DateTimeOffset.UtcNow.AddHours(-1))));
                 break;
             case "cancel":
-                (await CheckoutAsync(buyer, basket)).EnsureSuccessStatusCode();
+                await PurchaseAsync(buyer, basket);
                 var order = (await buyer.GetFromJsonAsync<List<OrderResponse>>("/api/Order"))!.Single().Id;
                 (await buyer.PostAsync($"/api/Order/{order}/cancel", null)).EnsureSuccessStatusCode();
                 break;

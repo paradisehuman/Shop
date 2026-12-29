@@ -24,7 +24,7 @@ public class UnitTests
         var mockProductService = new Mock<IProductService>();
         mockProductService.Setup(x => x.GetById(productId)).Returns(product);
 
-        var basketService = new BasketService(mockBasketRepository.Object, mockProductService.Object, null, null, null);
+        var basketService = new BasketService(mockBasketRepository.Object, mockProductService.Object, null!);
 
         // Act
         await basketService.AddItemToBasketAsync(basketId, customerId, productId, 1);
@@ -34,7 +34,7 @@ public class UnitTests
     }
     
     [Fact]
-    public void ApplyDiscount_Should_UpdateTotalPrice()
+    public void StartPaying_Should_SetTheDiscount()
     {
         // Arrange
         var basketId = Guid.NewGuid();
@@ -44,7 +44,7 @@ public class UnitTests
         mockBasketRepository.Setup(x => x.GetById(basketId)).Returns(basket);
 
         // Act
-        basket.ApplyDiscount(discount);
+        basket.StartPaying(discount);
 
         // Assert
         basket.Discount.Should().Be(discount);

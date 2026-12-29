@@ -2,6 +2,9 @@ Shop/obj/
 Shop/bin/
 Shop.Tests/bin/
 Shop.Tests/obj/
+fake-payments/bin/
+fake-payments/obj/
+fake-payments/data/
 .idea
 .DS_Store
 *.user
