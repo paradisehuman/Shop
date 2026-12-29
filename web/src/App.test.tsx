@@ -2,6 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { App } from './App'
+import { leaveTo } from './leave'
+
+vi.mock('./leave', () => ({ leaveTo: vi.fn() }))
 
 const lamp = { id: 'lamp', title: 'Lamp', description: 'Bright', picture: 'lamp.svg', price: 100, stock: 2, isOnSale: true }
 
@@ -31,6 +34,20 @@ class FakeApi {
     shippedAt: string | null
     cancelledAt: string | null
     usedDiscount: boolean
+    payment: { status: string; amount: number } | null
+  }[] = []
+  payments: {
+    id: string
+    url: string
+    owner: string
+    basketId: string
+    status: string
+    amount: number
+    address: typeof home | null
+    /** What the provider knows. Unknown means that it doesn't answer. */
+    atProvider: 'open' | 'paid' | 'closed' | 'unknown'
+    /** The basket is gone, so a payment can't become an order. */
+    isRefused?: boolean
   }[] = []
   /** Who waits for the lamp. */
   reminders: string[] = []
@@ -45,7 +62,7 @@ class FakeApi {
     const { pathname, searchParams } = new URL(url, 'http://shop.test')
     const body = json && JSON.parse(json)
     if (this.tooManyRequests) return Response.json({ detail: 'Too many requests. Please try again in a minute.' }, { status: 429 })
-    if (pathname === '/backend/graphql') return Response.json(this.query(body.query))
+    if (pathname === '/backend/graphql') return Response.json(this.query(body.query, body.variables))
     if (this.failNext) {
       const { status, detail } = this.failNext
       this.failNext = null
@@ -54,7 +71,7 @@ class FakeApi {
     return this.change(`${method} ${pathname}`, body, searchParams)
   }
 
-  private query(query: string) {
+  private query(query: string, variables: Record<string, string>) {
     const name = /query (\w+)/.exec(query)![1]
     const items = (quantity: number, isReserved = true, unitPrice = lamp.price) =>
       quantity
@@ -83,13 +100,24 @@ class FakeApi {
       }
       return { data: { allProducts: { nodes: this.products, pageInfo: { hasNextPage: false, endCursor: null } } } }
     }
+    const myPayments = this.payments.filter((payment) => payment.owner === this.signedIn)
+    if (name === 'Payment') {
+      const payment = myPayments.find((payment) => payment.id === variables.id)
+      return payment
+        ? { data: { payment } }
+        : { errors: [{ message: 'Payment not found.', extensions: { code: 'NOT_FOUND' } }], data: { payment: null } }
+    }
+    if (name === 'ReturnedPayments') {
+      return { data: { returnedPayments: myPayments.filter((payment) => payment.status.startsWith('RETURN')) } }
+    }
     if (name === 'OpenBasket' || name === 'OpenBasketId') {
-      const open = Object.entries(this.baskets).find(([, b]) => b.owner === this.signedIn && b.status === 'ACTIVE')
-      if (!open) return { data: { openBasket: null } }
+      const open = Object.entries(this.baskets).find(([, b]) => b.owner === this.signedIn && b.status !== 'COMPLETED')
+      const openPayment = myPayments.find((payment) => payment.status === 'OPEN') ?? null
+      if (!open) return { data: { openBasket: null, openPayment } }
       const [id, basket] = open
       const unitPrice = basket.isReserved ? (basket.heldPrice ?? lamp.price) : this.products[0].price
       const totalPrice = basket.quantity * unitPrice
-      return { data: { openBasket: { id, totalPrice, items: items(basket.quantity, basket.isReserved, unitPrice) } } }
+      return { data: { openBasket: { id, totalPrice, items: items(basket.quantity, basket.isReserved, unitPrice) }, openPayment } }
     }
     if (name === 'StockReminders') return { data: { stockReminders: this.reminders.includes(this.signedIn) ? [lamp.id] : [] } }
     const mine = this.orders.filter((order) => order.owner === this.signedIn)
@@ -107,6 +135,15 @@ class FakeApi {
 
   private change(request: string, body: Record<string, string>, params: URLSearchParams) {
     if (!this.signedIn && !/Account/.test(request)) return new Response(null, { status: 401 })
+    const [, paymentId, end] = /^POST .*api\/Payment\/(.+)\/(check|stop)$/.exec(request) ?? []
+    if (paymentId) {
+      const payment = this.payments.find((payment) => payment.id === paymentId && payment.owner === this.signedIn)
+      if (!payment) return Response.json({ detail: 'Payment not found.' }, { status: 404 })
+      if (end === 'stop' && payment.atProvider === 'open') payment.atProvider = 'closed'
+      this.settle(payment)
+      const status = payment.status.toLowerCase().replace('_p', 'P') // notPaid in REST, NOT_PAID in GraphQL
+      return Response.json({ status })
+    }
     const [, orderId, step] = /^POST .*api\/Order\/(.+)\/(ship|cancel)$/.exec(request) ?? []
     if (orderId) {
       const order = this.orders.find((order) => order.id === orderId)!
@@ -163,26 +200,26 @@ class FakeApi {
       }
       case 'POST /backend/checkout': {
         const basket = this.baskets[body.basketId]
-        const usedDiscount = this.hasDiscount(basket.owner)
-        const discount = usedDiscount ? 0.95 : 1
-        const price = basket.isReserved ? lamp.price : this.products[0].price
-        const totalPrice = basket.quantity * price * discount
-        if (Number(body.expectedTotal) !== totalPrice) {
+        const address = body.address as unknown as typeof home
+        const open = this.payments.find((payment) => payment.basketId === body.basketId && payment.status === 'OPEN')
+        const price = basket.isReserved ? (basket.heldPrice ?? lamp.price) : this.products[0].price
+        const amount = open?.amount ?? basket.quantity * price * (this.hasDiscount(basket.owner) ? 0.95 : 1)
+        if (Number(body.expectedTotal) !== amount) {
           return Response.json({ detail: 'The total has changed. Nothing was bought.' }, { status: 400 })
         }
-        basket.status = 'COMPLETED'
-        const n = this.orders.length
-        this.orders.push({
-          ...basket,
-          id: `order-${n}`,
-          createdAt: `2026-12-${20 + n}T12:00:00Z`,
-          totalPrice,
-          address: body.address as unknown as typeof home,
-          shippedAt: null,
-          cancelledAt: null,
-          usedDiscount,
-        })
-        return Response.json('Purchase completed.')
+        if (open) {
+          open.address = address
+          return Response.json({ paymentUrl: open.url })
+        }
+        if (amount === 0) {
+          this.order(body.basketId, address, amount, null)
+          return Response.json({ paymentUrl: null })
+        }
+        const id = `payment-${this.payments.length}`
+        const url = `http://payments.test/pay/${id}`
+        this.payments.push({ id, url, owner: basket.owner, basketId: body.basketId, status: 'OPEN', amount, address, atProvider: 'open' })
+        basket.status = 'PAYING'
+        return Response.json({ paymentUrl: url })
       }
       case 'POST /backend/api/Product':
         if (this.signedIn !== admin.email) return new Response(null, { status: 403 })
@@ -191,6 +228,33 @@ class FakeApi {
       default:
         throw new Error(`Unexpected request: ${request}`)
     }
+  }
+
+  /** Brings a payment to where the provider says it is. */
+  private settle(payment: FakeApi['payments'][number]) {
+    if (payment.status !== 'OPEN') return
+    if (payment.atProvider === 'closed') {
+      payment.status = 'NOT_PAID'
+      this.baskets[payment.basketId].status = 'ACTIVE'
+    }
+    if (payment.atProvider !== 'paid') return
+    if (payment.isRefused) {
+      payment.status = 'RETURNING'
+      this.baskets[payment.basketId].status = 'ACTIVE'
+    } else {
+      payment.status = 'COMPLETED'
+      this.order(payment.basketId, payment.address!, payment.amount, payment)
+    }
+    payment.address = null
+  }
+
+  private order(basketId: string, address: typeof home, totalPrice: number, payment: FakeApi['orders'][number]['payment']) {
+    const { owner, quantity } = this.baskets[basketId]
+    const usedDiscount = this.hasDiscount(owner)
+    this.baskets[basketId].status = 'COMPLETED'
+    const n = this.orders.length
+    const createdAt = `2026-12-${20 + n}T12:00:00Z`
+    this.orders.push({ id: `order-${n}`, owner, quantity, createdAt, totalPrice, address, shippedAt: null, cancelledAt: null, usedDiscount, payment })
   }
 
   private changeReminder(wanted: boolean) {
@@ -253,6 +317,7 @@ let api: FakeApi
 beforeEach(() => {
   api = new FakeApi()
   vi.stubGlobal('fetch', vi.fn(api.fetch))
+  vi.mocked(leaveTo).mockReset()
 })
 
 function open(path: string) {
@@ -280,8 +345,8 @@ function manage() {
 const addButton = () => screen.findByRole('button', { name: 'Add Lamp to basket' })
 const remindButton = () => screen.findByRole('button', { name: 'Email me when Lamp is back' })
 
-/** Fills in the address, unless it is there from the last order, and buys. */
-async function pay(user: ReturnType<typeof userEvent.setup>) {
+/** Fills in the address, unless it is there from the last order, and goes on to the payment page. */
+async function startPaying(user: ReturnType<typeof userEvent.setup>) {
   const name = await screen.findByLabelText<HTMLInputElement>('Name')
   if (!name.value) {
     await user.type(name, home.name)
@@ -290,7 +355,31 @@ async function pay(user: ReturnType<typeof userEvent.setup>) {
     await user.type(screen.getByLabelText('City'), home.city)
     await user.type(screen.getByLabelText('Country'), home.country)
   }
-  await user.click(screen.getByRole('button', { name: 'Complete purchase' }))
+  await user.click(screen.getByRole('button', { name: /^Pay / }))
+}
+
+/** The payment that the customer is now sent to. */
+async function sentToPay() {
+  const payment = await waitFor(() => {
+    const newest = api.payments.at(-1)
+    expect(newest?.status).toBe('OPEN')
+    expect(leaveTo).toHaveBeenLastCalledWith(newest!.url)
+    return newest!
+  })
+  return payment
+}
+
+/** Opens the shop again where the provider sends the customer. */
+function comeBack({ id }: { id: string }) {
+  cleanup()
+  return open(`/payment/${id}`)
+}
+
+async function pay(user: ReturnType<typeof userEvent.setup>) {
+  await startPaying(user)
+  const payment = await sentToPay()
+  payment.atProvider = 'paid'
+  comeBack(payment)
 }
 
 async function buyLamp(user: ReturnType<typeof userEvent.setup>) {
@@ -472,7 +561,7 @@ test('a price that changes during checkout is shown before anything is bought', 
   expect((await screen.findByText('You pay')).nextSibling).toHaveTextContent('$200.00')
   api.products[0].price = 150
 
-  await pay(user)
+  await startPaying(user)
 
   expect(await screen.findByRole('alert')).toHaveTextContent('The total has changed. Nothing was bought.')
   await waitFor(() => expect(screen.getByText('You pay').nextSibling).toHaveTextContent('$300.00'))
@@ -1055,8 +1144,8 @@ test.each([null, sara.email])('nobody else is asked to confirm an email: %s', as
 test('checkout asks where to send the order, and remembers it for the next one', async () => {
   fillBasket(1)
   const user = open('/checkout')
-  await user.click(await screen.findByRole('button', { name: 'Complete purchase' }))
-  expect(api.orders).toEqual([]) // the browser asks for the empty fields
+  await user.click(await screen.findByRole('button', { name: 'Pay $100.00' }))
+  expect(api.payments).toEqual([]) // the browser asks for the empty fields
 
   await pay(user)
   expect(await screen.findByText(/Purchase complete/)).toBeVisible()
@@ -1085,6 +1174,7 @@ function addOrders(...orders: Partial<FakeApi['orders'][number]>[]) {
     shippedAt: null,
     cancelledAt: null,
     usedDiscount: false,
+    payment: null,
     ...order,
   }))
 }
@@ -1287,4 +1377,225 @@ test('the newest result replaces the one before it', async () => {
   await user.click(screen.getByRole('button', { name: 'Email me when Mug is back' }))
 
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Mug is in stock.'))
+})
+
+test('a customer pays on the page of the provider, and then has the order', async () => {
+  fillBasket(1)
+  const user = open('/checkout')
+  expect(await screen.findByText('This is a test shop. No real money moves.')).toBeVisible()
+
+  await startPaying(user)
+  const payment = await sentToPay()
+  expect(screen.getByText('Taking you to the payment page…')).toBeVisible()
+  expect(screen.queryByRole('button', { name: /^Pay / })).not.toBeInTheDocument()
+  expect(api.orders).toEqual([])
+
+  payment.atProvider = 'paid'
+  comeBack(payment)
+
+  expect(await screen.findByText(/Purchase complete/)).toBeVisible()
+  expect(window.location.pathname).toBe('/orders')
+  expect(within(await screen.findByRole('listitem')).getByText('Paid')).toBeVisible()
+  expect(api.orders[0].address).toEqual(home)
+  expect(screen.queryByLabelText(', 1 in it')).not.toBeInTheDocument()
+})
+
+test('a customer who comes back without paying can try again with the same address', async () => {
+  fillBasket(1)
+  const user = open('/checkout')
+  await startPaying(user)
+  const payment = await sentToPay()
+  payment.atProvider = 'closed'
+  comeBack(payment)
+
+  expect(await screen.findByText('Nothing was bought.')).toBeVisible()
+  expect(window.location.pathname).toBe('/checkout')
+  expect(screen.getByLabelText('Name')).toHaveValue(home.name)
+  expect(screen.getByLabelText('City')).toHaveValue(home.city)
+
+  await pay(user)
+  expect(await screen.findByText(/Purchase complete/)).toBeVisible()
+  expect(screen.queryByText('Nothing was bought.')).not.toBeInTheDocument()
+})
+
+test('the address of an unpaid payment does not show for the next customer', async () => {
+  addPayment({ status: 'NOT_PAID', atProvider: 'closed' })
+  api.signedIn = omar.email
+  api.baskets['basket-0'].owner = omar.email
+  window.history.pushState({ usr: { notPaid: 'payment-0' } }, '', '/checkout')
+  render(<App />)
+
+  expect(await screen.findByLabelText('Name')).toHaveValue('')
+})
+
+test('the shop keeps asking while it does not know how a payment ended', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const payment = addPayment({ atProvider: 'unknown' })
+    open('/payment/payment-0')
+    expect(await screen.findByText("We're checking your payment…")).toBeVisible()
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Back to the basket' })).toHaveAttribute('href', '/basket')
+
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(screen.getByText("We're checking your payment…")).toBeVisible()
+    payment.atProvider = 'paid'
+    await vi.advanceTimersByTimeAsync(3000)
+
+    expect(await screen.findByText(/Purchase complete/)).toBeVisible()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('money that goes back is shown after paying and above the orders', async () => {
+  const payment = addPayment({ atProvider: 'paid', isRefused: true })
+  const text = "Your order couldn't be created. Your $100.00 is on its way back."
+  const user = open('/payment/payment-0')
+  expect(await screen.findByText(text)).toBeVisible()
+  expect(window.location.pathname).toBe('/payment/payment-0')
+
+  await user.click(screen.getByRole('link', { name: 'Orders' }))
+  expect(await screen.findByText('You have not ordered anything yet.')).toBeVisible()
+  expect(await screen.findByText(text)).toBeVisible()
+
+  payment.status = 'RETURNED'
+  await user.click(screen.getByRole('link', { name: 'Products' }))
+  await user.click(screen.getByRole('link', { name: 'Orders' }))
+  expect(await screen.findByText("Your order couldn't be created. Your $100.00 was returned.")).toBeVisible()
+})
+
+/** A payment of $100 for the lamp in the basket. It is not finished unless the test says otherwise. */
+function addPayment(change: Partial<FakeApi['payments'][number]> = {}) {
+  fillBasket(1)
+  const id = `payment-${api.payments.length}`
+  const payment = {
+    id, url: `http://payments.test/pay/${id}`, owner: sara.email, basketId: 'basket-0', status: 'OPEN', amount: 100, address: home,
+    atProvider: 'open' as const, ...change,
+  }
+  api.payments.push(payment)
+  if (payment.status === 'OPEN') api.baskets['basket-0'].status = 'PAYING'
+  return payment
+}
+
+test.each(['/basket', '/checkout'])('%s offers to continue an open payment, and nothing that changes the basket', async (path) => {
+  addPayment()
+  const user = open(path)
+  expect(await screen.findByRole('heading', { name: "You're paying for this basket" })).toBeVisible()
+  for (const name of ['One fewer Lamp', 'One more Lamp', 'Remove Lamp', /^Pay /]) {
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+  }
+  expect(screen.queryByRole('link', { name: 'Go to checkout' })).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Continue paying' }))
+
+  await sentToPay()
+  expect(api.payments).toHaveLength(1)
+  expect(api.payments[0].address).toEqual(home)
+  expect(await screen.findByText('Taking you to the payment page…')).toBeVisible()
+})
+
+test('a customer stops paying and can change the basket again', async () => {
+  addPayment()
+  const user = open('/basket')
+  await user.click(await screen.findByRole('button', { name: 'Stop paying' }))
+
+  await waitFor(() => expect(more()).toBeEnabled())
+  expect(screen.getByRole('link', { name: 'Go to checkout' })).toBeVisible()
+  expect(screen.queryByText("You're paying for this basket")).not.toBeInTheDocument()
+})
+
+test.each([
+  ['Continue paying', 'Stop paying'],
+  ['Stop paying', 'Continue paying'],
+])('the error from "%s" goes when "%s" works', async (failing, working) => {
+  addPayment()
+  const user = open('/basket')
+  api.failNext = { status: 503, detail: 'Payment is not available right now.' }
+  await user.click(await screen.findByRole('button', { name: failing }))
+  expect(await screen.findByRole('alert')).toBeVisible()
+
+  await user.click(await screen.findByRole('button', { name: working }))
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+})
+
+test('stopping on the checkout page keeps the address of a first purchase', async () => {
+  addPayment()
+  const user = open('/checkout')
+  await user.click(await screen.findByRole('button', { name: 'Stop paying' }))
+
+  expect(await screen.findByLabelText('Name')).toHaveValue(home.name)
+  expect(screen.getByRole('button', { name: 'Pay $100.00' })).toBeEnabled()
+})
+
+test('stopping a payment that was just paid leads to the order', async () => {
+  addPayment({ atProvider: 'paid' })
+  const user = open('/basket')
+  await user.click(await screen.findByRole('button', { name: 'Stop paying' }))
+
+  expect(await screen.findByText(/Purchase complete/)).toBeVisible()
+})
+
+test.each(['/basket', '/checkout'])('%s says why a payment that is over can not continue', async (path) => {
+  const payment = addPayment()
+  const user = open(path)
+  const button = await screen.findByRole('button', { name: 'Continue paying' })
+  payment.status = 'NOT_PAID'
+  api.baskets['basket-0'].status = 'ACTIVE'
+  api.failNext = { status: 400, detail: 'The total has changed. Nothing was bought.' }
+  await user.click(button)
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The total has changed. Nothing was bought.')
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Continue paying' })).not.toBeInTheDocument())
+  expect(screen.getByRole('alert')).toBeVisible()
+})
+
+test('a basket that costs nothing needs no payment', async () => {
+  addOrders({ usedDiscount: true, cancelledAt: '2026-12-24T12:00:00Z' }) // the form has its address
+  fillBasket(1)
+  api.baskets['basket-0'].heldPrice = 0
+  const user = open('/checkout')
+  await user.click(await screen.findByRole('button', { name: 'Complete purchase' }))
+
+  expect(await screen.findByText(/Purchase complete/)).toBeVisible()
+  expect(leaveTo).not.toHaveBeenCalled()
+  expect(screen.queryByText('Paid')).not.toBeInTheDocument()
+})
+
+test('checkout says when payment is not available, and keeps the address', async () => {
+  const detail = 'Payment is not available right now. Nothing was bought.'
+  fillBasket(1)
+  const user = open('/checkout')
+  await screen.findByLabelText('Name')
+  api.failNext = { status: 503, detail }
+  await startPaying(user)
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(detail)
+  expect(screen.getByLabelText('City')).toHaveValue(home.city)
+  await pay(user)
+  expect(await screen.findByText(/Purchase complete/)).toBeVisible()
+})
+
+test('an unknown payment says so', async () => {
+  open('/payment/payment-7')
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Payment not found.')
+  expect(within(screen.getByRole('main')).getByRole('link', { name: 'Back to the basket' })).toBeVisible()
+})
+
+test('a customer whose sign-in ended while paying signs in and then has the order', async () => {
+  addPayment({ atProvider: 'paid' })
+  api.signedIn = null
+  const user = open('/payment/payment-0')
+  await signIn(user, sara)
+
+  expect(await screen.findByText(/Purchase complete/)).toBeVisible()
+})
+
+test('only paid orders that still count say so', async () => {
+  const payment = { status: 'COMPLETED', amount: 100 }
+  addOrders({}, { payment, cancelledAt: '2026-12-24T12:00:00Z' }, { payment, shippedAt: '2026-12-24T12:00:00Z' }, { payment })
+  open('/orders')
+
+  const orders = await screen.findAllByRole('listitem') // the newest first
+  expect(orders.map((order) => within(order).queryByText('Paid') !== null)).toEqual([true, true, false, false])
 })

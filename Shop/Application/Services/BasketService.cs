@@ -9,8 +9,6 @@ namespace Shop.Application.Services;
 public class BasketService(
     IBasketRepository basketRepository,
     IProductService productService,
-    IDiscountRepository discountRepository,
-    IDiscountService discountService,
     ICustomerRepository customerRepository)
     : IBasketService
 {
@@ -66,34 +64,6 @@ public class BasketService(
 
         basket.RemoveItem(productId);
         item.Release();
-
-        await basketRepository.SaveAsync(basket);
-    }
-
-    public void ReserveItems(Guid basketId, Guid customerId)
-    {
-        GetBasket(basketId, customerId).ReserveItems();
-    }
-
-    public void ApplyDiscountToBasket(Guid basketId, Guid customerId)
-    {
-        var basket = GetBasket(basketId, customerId);
-
-        var discount = discountRepository.GetActiveByCustomerId(customerId);
-
-        if (discount != null)
-        {
-            basket.ApplyDiscount(discount);
-            discount.MarkAsUsed();
-        }
-    }
-
-    public async Task CompletePurchase(Guid basketId, Guid customerId)
-    {
-        var basket = GetBasket(basketId, customerId);
-
-        basket.CompletePurchase();
-        discountService.ApplyDiscountForNextPurchase(customerId);
 
         await basketRepository.SaveAsync(basket);
     }

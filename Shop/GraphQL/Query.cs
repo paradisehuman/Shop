@@ -81,6 +81,17 @@ public class Query
     public async Task<IEnumerable<OrderView>?> GetOrdersAsync(ClaimsPrincipal user, IOrderService orderService) =>
         (await orderService.GetCustomerOrdersAsync(user.GetCustomerId())).Select(OrderView.From);
 
+    public async Task<PaymentView?> GetPaymentAsync(Guid id, ClaimsPrincipal user, IPaymentService paymentService) =>
+        PaymentView.From(await paymentService.GetAsync(id, user.GetCustomerId()));
+
+    [GraphQLDescription("The payment that the customer has started and not finished, if there is one.")]
+    public async Task<PaymentView?> GetOpenPaymentAsync(ClaimsPrincipal user, IPaymentService paymentService) =>
+        await paymentService.GetOpenAsync(user.GetCustomerId()) is { } payment ? PaymentView.From(payment) : null;
+
+    [GraphQLDescription("Payments of the last 30 days that gave no order, so that their money went back or is on its way.")]
+    public async Task<IEnumerable<PaymentView>?> GetReturnedPaymentsAsync(ClaimsPrincipal user, IPaymentService paymentService) =>
+        (await paymentService.GetReturnedAsync(user.GetCustomerId())).Select(PaymentView.From);
+
     [GraphQLDescription("The IDs of the products that the customer gets an email about when they are back.")]
     public async Task<IEnumerable<Guid>?> GetStockRemindersAsync(ClaimsPrincipal user, IStockReminderService stockReminderService) =>
         await stockReminderService.GetProductIdsAsync(user.GetCustomerId());

@@ -74,6 +74,23 @@ public class OrderEmailTests
     }
 
     [Fact]
+    public async Task ThePaidOrder_Should_SaySo()
+    {
+        var order = await BuyAsync(isConfirmed: true, paid: 95m, ("Lamp", 100m, 1));
+        var payment = new Payment(order.CustomerId, Guid.NewGuid(), new Price(95m), TestAddress.Home, DateTimeOffset.UtcNow);
+        payment.Complete();
+        _db.Add(payment);
+        _db.Orders.Attach(order);
+        _db.Entry(order).Reference(o => o.Payment).CurrentValue = payment;
+        await _db.SaveChangesAsync();
+        _db.ChangeTracker.Clear();
+
+        await SendAsync(order);
+
+        (await _db.Emails.SingleAsync()).Body.ReplaceLineEndings("\n").Should().Contain("Total: $95.00\nPaid: $95.00\n\nWe will send it to:");
+    }
+
+    [Fact]
     public async Task AnOlderOrder_Should_GetAnEmail_WithoutAnAddress()
     {
         var order = await BuyAsync(isConfirmed: true, paid: 25m, ("Lamp", 25m, 1));

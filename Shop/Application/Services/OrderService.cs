@@ -2,7 +2,6 @@ using Shop.Application.Contracts;
 using Shop.Domain.Contracts;
 using Shop.Domain.Entities;
 using Shop.Domain.Exceptions;
-using Shop.Domain.ValueObjects;
 
 namespace Shop.Application.Services;
 
@@ -13,23 +12,6 @@ public class OrderService(
     IDiscountRepository discountRepository)
     : IOrderService
 {
-    public void CreateOrder(Basket? basket, Price? finalPrice, Address address)
-    {
-        if (basket == null)
-        {
-            throw new ArgumentException("Basket not found.");
-        }
-        
-        if (finalPrice == null)
-        {
-            throw new ArgumentException("FinalPrice is Null.");
-        }
-        
-        var order = new Order(basket.CustomerId, basket.Items, finalPrice, address, usedDiscount: basket.Discount != null);
-
-        orderRepository.Add(order);
-    }
-
     public async Task<Order> GetOrderAsync(Guid id, Guid customerId)
     {
         var order = await orderRepository.GetByIdAsync(id);

@@ -26,6 +26,9 @@ public class Address
         Country = Check(country, "country");
     }
 
+    /// <summary>EF Core can't track one instance for two entities.</summary>
+    public Address Copy() => new(Name, Street, PostalCode, City, Country);
+
     private static string Check(string value, string part)
     {
         value = value.Trim();

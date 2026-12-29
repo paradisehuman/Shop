@@ -19,6 +19,7 @@
 **/node_modules
 infra
 web
+fake-payments
 **/npm-debug.log
 **/obj
 **/secrets.dev.yaml

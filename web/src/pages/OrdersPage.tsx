@@ -1,13 +1,15 @@
 import { Link, useLocation } from 'react-router'
 import { dateTime } from '../dates'
 import { money } from '../money'
+import { ReturnedMoney } from '../OpenPayment'
 import { CancelOrder, numberOf, OrderChangeResult } from '../orders'
-import { useChangeOrder, useDiscount, useOrders } from '../shop'
+import { useChangeOrder, useDiscount, useOrders, useReturnedPayments } from '../shop'
 import { LoadError, Loading } from '../ui'
 
 export function OrdersPage() {
   const { data: orders, error, refetch } = useOrders()
   const { data: discount } = useDiscount()
+  const { data: returned } = useReturnedPayments()
   const change = useChangeOrder()
   // The newest order is the one just bought. The message goes when it is cancelled.
   const purchased = useLocation().state?.purchased && !orders?.[0]?.cancelledAt
@@ -21,6 +23,9 @@ export function OrdersPage() {
           Purchase complete.{discount && ` You have a discount waiting: ${discount.title}.`}
         </p>
       )}
+      {returned?.map((payment) => (
+        <ReturnedMoney key={payment.id} payment={payment} />
+      ))}
       {error ? (
         <LoadError error={error} onRetry={refetch} />
       ) : !orders ? (
@@ -46,13 +51,16 @@ export function OrdersPage() {
                   <time className="muted" dateTime={order.createdAt}>
                     {dateTime(order.createdAt)}
                   </time>
-                  <p className="label">
-                    {order.shippedAt
-                      ? `Shipped ${dateTime(order.shippedAt)}`
-                      : order.cancelledAt
-                        ? `Cancelled ${dateTime(order.cancelledAt)}`
-                        : 'Preparing'}
-                  </p>
+                  <div className="labels">
+                    <p className="label">
+                      {order.shippedAt
+                        ? `Shipped ${dateTime(order.shippedAt)}`
+                        : order.cancelledAt
+                          ? `Cancelled ${dateTime(order.cancelledAt)}`
+                          : 'Preparing'}
+                    </p>
+                    {order.payment?.status === 'COMPLETED' && !order.cancelledAt && <p className="label">Paid</p>}
+                  </div>
                 </div>
                 <dl>
                   {order.items.map((item) => (

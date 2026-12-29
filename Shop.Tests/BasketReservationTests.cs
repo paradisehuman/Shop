@@ -28,11 +28,10 @@ public class BasketReservationTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options);
         var customers = new CustomerRepository(_db);
-        var discounts = new DiscountRepository(_db);
         _basketRepository = new BasketRepository(_db);
         _products = new ProductService(new ProductRepository(_db));
-        _baskets = new BasketService(_basketRepository, _products, discounts, new DiscountService(discounts), customers);
-        _checkout = new CheckoutService(_baskets, new OrderService(new OrderRepository(_db), customers, new ProductRepository(_db), new DiscountRepository(_db)));
+        _baskets = new BasketService(_basketRepository, _products, customers);
+        _checkout = Purchases.CreateCheckout(_db, new TestPayments());
 
         var customer = new Customer("Test");
         _db.Add(customer);
@@ -90,7 +89,7 @@ public class BasketReservationTests
     {
         var product = await CreateProductAsync("Lamp", 10);
         var basket = await CreateBasketAsync((product, 4));
-        await _checkout.CheckoutAsync(basket, _customer, TestAddress.Home);
+        await Purchases.BuyAsync(_db, basket, _customer);
 
         await _baskets.ReleaseInactiveBasketAsync(basket, Later);
 
@@ -136,7 +135,7 @@ public class BasketReservationTests
         await CreateBasketAsync();
         var released = await CreateBasketAsync((product, 1));
         await _baskets.ReleaseInactiveBasketAsync(released, Later);
-        await _checkout.CheckoutAsync(await CreateBasketAsync((product, 1)), _customer, TestAddress.Home);
+        await Purchases.BuyAsync(_db, await CreateBasketAsync((product, 1)), _customer);
         var abandoned = await CreateBasketAsync((product, 1));
 
         (await _basketRepository.GetInactiveIdsAsync(Later)).Should().Equal(abandoned);
@@ -155,7 +154,7 @@ public class BasketReservationTests
 
         saves.Should().Be(1);
         (await StockAsync(product)).Should().Be(6);
-        (await LoadAsync(basket)).Status.Should().Be(BasketStatus.Completed);
+        (await LoadAsync(basket)).Status.Should().Be(BasketStatus.Paying);
     }
 
     [Fact]

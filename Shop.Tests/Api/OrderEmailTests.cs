@@ -22,8 +22,8 @@ public class OrderEmailTests(ShopApiFactory factory) : ApiTestBase(factory)
         orders.Should().HaveCount(2);
         await WaitUntilAsync(async () => (await OrderEmailsAsync(email)).Count == 2);
         var emails = await OrderEmailsAsync(email);
-        Find(orders[1].Id).Text.Should().Contain("1 × Lamp: $10.10\nTotal: $10.10");
-        Find(orders[0].Id).Text.Should().Contain("3 × Lamp: $30.30\nDiscount: -$1.51\nTotal: $28.79");
+        Find(orders[1].Id).Text.Should().Contain("1 × Lamp: $10.10\nTotal: $10.10\nPaid: $10.10");
+        Find(orders[0].Id).Text.Should().Contain("3 × Lamp: $30.30\nDiscount: -$1.51\nTotal: $28.79\nPaid: $28.79");
 
         ReceivedEmail Find(Guid order) =>
             emails.Should().ContainSingle(e => e.Subject == $"Your order {order.ToString().Substring(0, 8)} at Shop").Subject;
@@ -39,7 +39,7 @@ public class OrderEmailTests(ShopApiFactory factory) : ApiTestBase(factory)
             (await AddItemAsync(customer, basket, await CreateProductAsync(price: 10m, stock: 1, title), 1)).EnsureSuccessStatusCode();
         }
 
-        (await CheckoutAsync(customer, basket)).EnsureSuccessStatusCode();
+        await PurchaseAsync(customer, basket);
 
         var data = await QueryAsync(customer, "{ orders { items { productTitle } } }"); // what the page asks for
         var titles = data.GetProperty("orders")[0].GetProperty("items").EnumerateArray()

@@ -23,6 +23,11 @@ output "mail_url" {
   value       = "http://localhost:${docker_container.mail.ports[0].external}"
 }
 
+output "payments_url" {
+  description = "The test payment provider. Its pages open from the checkout."
+  value       = "http://localhost:${docker_container.payments.ports[0].external}"
+}
+
 output "dashboard_url" {
   description = "The monitoring dashboard. It asks for dashboard_token."
   value       = "http://localhost:${docker_container.dashboard.ports[0].external}"

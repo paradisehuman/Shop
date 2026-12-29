@@ -17,7 +17,7 @@ public class RecoveryTests(ShopApiFactory factory) : ApiTestBase(factory)
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         (await response.Content.ReadAsStringAsync()).Should()
-            .Be("""{"status":"Healthy","checks":{"database":"Healthy","events":"Healthy","email":"Healthy"}}""");
+            .Be("""{"status":"Healthy","checks":{"database":"Healthy","events":"Healthy","email":"Healthy","payment":"Healthy"}}""");
     }
 
     [Fact]
@@ -34,7 +34,24 @@ public class RecoveryTests(ShopApiFactory factory) : ApiTestBase(factory)
 
         response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
         (await response.Content.ReadAsStringAsync()).Should()
-            .Be("""{"status":"Unhealthy","checks":{"database":"Unhealthy","events":"Unhealthy","email":"Unhealthy"}}""");
+            .Be("""{"status":"Unhealthy","checks":{"database":"Unhealthy","events":"Unhealthy","email":"Unhealthy","payment":"Degraded"}}""");
+    }
+
+    [Fact]
+    public async Task Health_Should_StayGood_When_ThePaymentProviderIsDown()
+    {
+        await Factory.Payments.StopAsync();
+        try
+        {
+            var response = await Client.GetAsync("/health");
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK); // a restart would not help
+            (await response.Content.ReadAsStringAsync()).Should().Contain("\"status\":\"Degraded\"").And.Contain("\"payment\":\"Degraded\"");
+        }
+        finally
+        {
+            await Factory.Payments.StartAsync();
+        }
     }
 
     [Fact]

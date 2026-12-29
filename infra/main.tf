@@ -9,15 +9,21 @@ locals {
     for f in setunion(fileset(local.root, "web/*"), fileset(local.root, "web/{src,public}/**")) : f
     if !startswith(f, "web/src/gql/")
   ]
+  payment_files = [for f in fileset(local.root, "fake-payments/**") : f if !can(regex("^fake-payments/(bin|obj|data)/", f))]
 }
 
 resource "docker_network" "shop" {
   name = var.name
 }
 
-# "terraform destroy" deletes this volume, and the database with it.
+# "terraform destroy" deletes the volumes, and the database with them.
 resource "docker_volume" "sqldata" {
   name = "${var.name}-sqldata"
+}
+
+# Keeps the payments, so that they can still be refunded after a restart.
+resource "docker_volume" "payments" {
+  name = "${var.name}-payments"
 }
 
 # Images
@@ -65,6 +71,18 @@ resource "docker_image" "web" {
 
   triggers = {
     files = sha1(join("", [for f in local.web_files : "${f}${filesha1("${local.root}/${f}")}"]))
+  }
+}
+
+resource "docker_image" "payments" {
+  name = "${var.name}-payments"
+
+  build {
+    context = "${local.root}/fake-payments"
+  }
+
+  triggers = {
+    files = sha1(join("", [for f in local.payment_files : "${f}${filesha1("${local.root}/${f}")}"]))
   }
 }
 
@@ -143,6 +161,9 @@ resource "docker_container" "api" {
     "ASPNETCORE_FORWARDEDHEADERS_ENABLED=true", # see compose.yaml
     "Admin__Email=admin@example.com",
     "Admin__Password=${var.admin_password}",
+    "Payment__Url=http://payments:8080",
+    "Payment__Key=${var.payment_key}",
+    "Payment__NotifyUrl=http://api:8080",
     "Email__Host=mail",                                   # the shop works without it
     "Email__ShopUrl=http://localhost:${var.web_port}",    # for the links in emails
     "OTEL_EXPORTER_OTLP_ENDPOINT=http://dashboard:18889", # the shop works without it
@@ -191,6 +212,34 @@ resource "docker_container" "mail" {
     ip       = "127.0.0.1"
     internal = 8025
     external = var.mail_port
+  }
+}
+
+# Stands in for a payment provider. No real money moves.
+resource "docker_container" "payments" {
+  name    = "${var.name}-payments"
+  image   = docker_image.payments.image_id
+  restart = "unless-stopped"
+
+  env = [
+    "Key=${var.payment_key}",
+    "PublicUrl=http://localhost:${var.payment_port}", # where browsers open the payment page
+  ]
+
+  networks_advanced {
+    name    = docker_network.shop.id
+    aliases = ["payments"]
+  }
+
+  ports {
+    ip       = "127.0.0.1"
+    internal = 8080
+    external = var.payment_port
+  }
+
+  volumes {
+    volume_name    = docker_volume.payments.name
+    container_path = "/data"
   }
 }
 

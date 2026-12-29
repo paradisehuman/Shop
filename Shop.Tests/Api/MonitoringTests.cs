@@ -6,6 +6,7 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using OpenTelemetry;
 using OpenTelemetry.Logs;
@@ -63,7 +64,8 @@ public class MonitoringTests : ApiTestBase, IAsyncLifetime
         (await visitor.GetAsync("/health")).StatusCode.Should().Be(HttpStatusCode.OK);
         await Task.Delay(TimeSpan.FromSeconds(3)); // every job runs once a second here
 
-        _traces.Items.Select(a => a.DisplayName).Should().BeEmpty();
+        // The payment provider runs inside this process, so its requests show up here too. In the stacks they don't.
+        _traces.Items.Select(a => a.DisplayName).Where(name => !name.Contains(" /payments/")).Should().BeEmpty();
     }
 
     [Fact]
@@ -91,10 +93,12 @@ public class MonitoringTests : ApiTestBase, IAsyncLifetime
         await QueryAsync(customer, "query Me { me { firstName } }");
         await BuyAsync(customer, await CreateProductAsync(price: 10m, stock: 1), 1);
         await customer.PostAsJsonAsync("/checkout", new CheckoutRequest(Guid.NewGuid(), Home)); // refused
+        await RefusePaymentAsync(customer);
         await customer.PostAsJsonAsync("/api/Account/forgot-password", new ForgotPasswordRequest(email));
         await FindAsync(a => a.Kind == ActivityKind.Consumer);
         await WaitUntilAsync(async () => (await Factory.ReadEmailsAsync(email)).Count == 2); // confirming, and the password
 
+        _logs.Items.Should().Contain(l => l.FormattedMessage!.Contains("is paid, but gives no order"));
         var texts = _traces.Items.ToList()
             .SelectMany(a => a.TagObjects.Concat(a.Events.SelectMany(e => e.Tags)).Select(t => $"{a.DisplayName}: {t.Key}={t.Value}"))
             .Concat(_logs.Items.ToList().Select(l => $"{l.FormattedMessage} {l.Exception}"));
@@ -112,6 +116,25 @@ public class MonitoringTests : ApiTestBase, IAsyncLifetime
 
         _metrics.Select(m => m.Name).Should().Contain(
             ["http.server.request.duration", "db.client.operation.duration", "dotnet.process.memory.working_set", "shop.events.waiting"]);
+    }
+
+    /// <summary>The customer pays, but another amount than the shop expects.</summary>
+    private async Task RefusePaymentAsync(HttpClient customer)
+    {
+        Factory.ArePaymentMessagesArriving = false; // they go to another app, whose logs are not collected here
+        try
+        {
+            var basket = await CreateBasketAsync(customer);
+            await AddItemAsync(customer, basket, await CreateProductAsync(price: 10m, stock: 1), 1);
+            var url = await StartPayingAsync(customer, basket);
+            await RunningPayments.PayAsync(url);
+            await Factory.QueryAsync(db => db.Database.ExecuteSqlAsync($"UPDATE Payments SET Amount = 1 WHERE BasketId = {basket}"));
+            (await CheckAsync(customer, PaymentIdOf(url))).Should().Be("returning");
+        }
+        finally
+        {
+            Factory.ArePaymentMessagesArriving = true;
+        }
     }
 
     private static bool IsSql(Activity activity) => activity.GetTagItem("db.query.text") is not null;

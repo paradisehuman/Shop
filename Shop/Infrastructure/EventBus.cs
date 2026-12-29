@@ -6,6 +6,7 @@ using Shop.Domain.Events.Basket;
 using Shop.Domain.Events.Customer;
 using Shop.Domain.Events.Discount;
 using Shop.Domain.Events.Order;
+using Shop.Domain.Events.Payment;
 using Shop.Domain.Events.Product;
 using Shop.Domain.Events.Stock;
 using Shop.Infrastructure.Options;
@@ -113,5 +114,6 @@ public class EventBus(
         await bus.Subscribe<OrderCreatedEvent>();
         await bus.Subscribe<OrderShippedEvent>();
         await bus.Subscribe<OrderCancelledEvent>();
+        await bus.Subscribe<PaymentRefusedEvent>();
     }
 }

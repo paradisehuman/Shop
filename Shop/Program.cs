@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 using Rebus.Config;
 using Shop.Application.Contracts;
 using Shop.Application.Services;
@@ -20,6 +22,7 @@ using Shop.Infrastructure.Inbox;
 using Shop.Infrastructure.Monitoring;
 using Shop.Infrastructure.Options;
 using Shop.Infrastructure.Outbox;
+using Shop.Infrastructure.Payments;
 using Shop.Infrastructure.Repositories;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -100,8 +103,9 @@ builder.Services.AddHostedService<BasketReleaseBackgroundService>();
 
 builder.Services.AddOptions<CleanupOptions>()
     .BindConfiguration("Cleanup")
-    .Validate(o => o.KeepBaskets > TimeSpan.Zero && o.KeepInbox > TimeSpan.Zero && o.Interval > TimeSpan.Zero,
-        "Cleanup needs KeepBaskets, KeepInbox and an Interval above zero.")
+    .Validate(o => o.KeepBaskets > TimeSpan.Zero && o.KeepInbox > TimeSpan.Zero &&
+                   o.KeepUnpaidPayments > TimeSpan.Zero && o.Interval > TimeSpan.Zero,
+        "Cleanup needs KeepBaskets, KeepInbox, KeepUnpaidPayments and an Interval above zero.")
     .ValidateOnStart();
 builder.Services.AddScoped<OldDataCleaner>()
     .AddHostedService<CleanupBackgroundService>();
@@ -114,9 +118,20 @@ builder.Services.AddOptions<EmailOptions>()
 builder.Services.AddScoped<EmailSender>()
     .AddHostedService<EmailBackgroundService>();
 
+builder.Services.AddOptions<PaymentOptions>()
+    .BindConfiguration("Payment")
+    .Validate(o => Uri.IsWellFormedUriString(o.Url, UriKind.Absolute) && Uri.IsWellFormedUriString(o.NotifyUrl, UriKind.Absolute) &&
+                   o.Key != "" && o.TimeLimit > TimeSpan.Zero && o.CheckInterval > TimeSpan.Zero && o.RetryInterval > TimeSpan.Zero,
+        "Payment needs a Url, a NotifyUrl, a Key, and a TimeLimit, a CheckInterval and a RetryInterval above zero.")
+    .ValidateOnStart();
+builder.Services.AddHttpClient<IPaymentProvider, PaymentProvider>((services, client) =>
+    PaymentProvider.Configure(client, services.GetRequiredService<IOptions<PaymentOptions>>().Value));
+builder.Services.AddHostedService<PaymentBackgroundService>();
+
 builder.Services.AddScoped<IAccountService, AccountService>()
     .AddScoped<IAccountEmails, AccountEmails>()
     .AddScoped<IOrderEmails, OrderEmails>()
+    .AddScoped<IPaymentEmails, PaymentEmails>()
     .AddScoped<IStockReminderEmails, StockReminderEmails>()
     .AddScoped<ICustomerRepository, CustomerRepository>()
     .AddScoped<IProductService, ProductService>()
@@ -128,6 +143,9 @@ builder.Services.AddScoped<IAccountService, AccountService>()
     .AddScoped<IDiscountRepository, DiscountRepository>()
     .AddScoped<IDiscountService, DiscountService>()
     .AddScoped<ICheckoutService, CheckoutService>()
+    .AddScoped<IPurchaseService, PurchaseService>()
+    .AddScoped<IPaymentService, PaymentService>()
+    .AddScoped<IPaymentRepository, PaymentRepository>()
     .AddScoped<IOrderService, OrderService>()
     .AddScoped<IOrderRepository, OrderRepository>();
 
@@ -144,7 +162,8 @@ var healthCheckTimeout = TimeSpan.FromSeconds(3);
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("database", timeout: healthCheckTimeout)
     .AddCheck<EventsHealthCheck>("events", timeout: healthCheckTimeout)
-    .AddCheck<EmailHealthCheck>("email", timeout: healthCheckTimeout);
+    .AddCheck<EmailHealthCheck>("email", timeout: healthCheckTimeout)
+    .AddCheck<PaymentHealthCheck>("payment", failureStatus: HealthStatus.Degraded, timeout: healthCheckTimeout);
 
 var app = builder.Build();
 

@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Shop.Application.Contracts;
 using Shop.Controllers;
 using Shop.Domain.Entities;
+using Shop.Domain.ValueObjects;
 using Shop.Infrastructure.Cleanup;
 using Shop.Infrastructure.DataAccess;
 using Shop.Infrastructure.Inbox;
@@ -94,7 +95,7 @@ public class CleanupTests(ShopApiFactory factory) : ApiTestBase(factory)
         await cleanup;
 
         (await StockAsync(product)).Should().Be(3);
-        (await CheckoutAsync(customer, basket)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await PurchaseAsync(customer, basket);
     }
 
     [Fact]
@@ -130,6 +131,59 @@ public class CleanupTests(ShopApiFactory factory) : ApiTestBase(factory)
 
         await WaitUntilAsync(async () => !await IsInInboxAsync(old));
         (await IsInInboxAsync(younger)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task OldBasketThatIsBeingPaid_Should_StayAsItIs()
+    {
+        var product = await CreateProductAsync(price: 10m, stock: 5);
+        var (customer, basket) = await FillBasketAsync(product, 2);
+        var url = await StartPayingAsync(customer, basket);
+        await ChangeAgeAsync(basket, TimeSpan.FromDays(91));
+
+        await Task.Delay(TimeSpan.FromSeconds(2.5)); // releasing and deleting run every second here
+
+        (await ExistsAsync(basket)).Should().BeTrue();
+        (await StockAsync(product)).Should().Be(3);
+        await RunningPayments.PayAsync(url);
+        (await CheckAsync(customer, PaymentIdOf(url))).Should().Be("completed");
+    }
+
+    [Fact]
+    public async Task UnpaidPayments_Should_BeDeletedAfterADay_AndOnlyThose()
+    {
+        var old = new Dictionary<string, Payment>();
+        foreach (var name in new[] { "unpaid", "young", "uncertain", "open", "completed", "returning", "returned" })
+        {
+            old[name] = new Payment(Guid.NewGuid(), Guid.NewGuid(), new Price(10m), TestAddress.Home, DateTimeOffset.UtcNow.AddDays(1));
+        }
+        old["unpaid"].EndUnpaid(isCertain: true);
+        old["young"].EndUnpaid(isCertain: true);
+        old["uncertain"].EndUnpaid(isCertain: false); // the provider has to be asked first
+        old["completed"].Complete();
+        foreach (var name in new[] { "returning", "returned" }) old[name].Refuse();
+        old["returning"].TryReturnLater(DateTimeOffset.UtcNow);
+        old["returned"].ConfirmReturned();
+        foreach (var payment in old.Values) payment.ClearDomainEvents(); // these customers don't exist
+        var ids = old.Values.Select(p => p.Id).ToList();
+        await Factory.QueryAsync(async db =>
+        {
+            db.Payments.AddRange(old.Values);
+            foreach (var (name, payment) in old)
+            {
+                db.Entry(payment).Property(p => p.CreatedAt).CurrentValue = DateTimeOffset.UtcNow.AddHours(name == "young" ? -23 : -25);
+            }
+            return await db.SaveChangesAsync();
+        });
+
+        await WaitUntilAsync(async () => !(await LeftAsync()).Contains(old["unpaid"].Id));
+        await Task.Delay(TimeSpan.FromSeconds(1.5)); // one more round
+
+        (await LeftAsync()).Should().BeEquivalentTo(ids.Except([old["unpaid"].Id]));
+        await Factory.QueryAsync(db => db.Payments.Where(p => ids.Contains(p.Id)).ExecuteDeleteAsync()); // or the health gets worse
+
+        Task<List<Guid>> LeftAsync() =>
+            Factory.QueryAsync(db => db.Payments.Where(p => ids.Contains(p.Id)).Select(p => p.Id).ToListAsync());
     }
 
     private async Task<(HttpClient Customer, Guid Basket)> FillBasketAsync(Guid product, int quantity)

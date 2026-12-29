@@ -27,6 +27,10 @@ services:
       # The shop works without it, and sends the emails later.
       Email__Host: mail
       Email__ShopUrl: "http://localhost:${WEB_PORT:-3000}" # for the links in emails
+      # Customers can't buy without it, but everything else works.
+      Payment__Url: http://payments:8080
+      Payment__Key: "${PAYMENT_KEY:-local-payments}"
+      Payment__NotifyUrl: http://api:8080
       # Reports to the dashboard below. The shop works without it.
       OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
       OTEL_EXPORTER_OTLP_HEADERS: "x-otlp-api-key=${DASHBOARD_TOKEN:-local-dashboard}"
@@ -75,6 +79,19 @@ services:
     environment:
       MP_DISABLE_VERSION_CHECK: "true" # it would ask GitHub
 
+  # Stands in for a payment provider. No real money moves.
+  payments:
+    build: ./fake-payments
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PAYMENT_PORT:-8090}:8080"
+    environment:
+      # Only the shop knows it. A local development default only.
+      Key: "${PAYMENT_KEY:-local-payments}"
+      PublicUrl: "http://localhost:${PAYMENT_PORT:-8090}" # where browsers open the payment page
+    volumes:
+      - payments:/data # so that payments can still be refunded after a restart
+
   # Shows what the API reports. It keeps that in memory only.
   dashboard:
     image: mcr.microsoft.com/dotnet/aspire-dashboard:13.6
@@ -89,4 +106,5 @@ services:
       DASHBOARD__API__PRIMARYAPIKEY: "${DASHBOARD_TOKEN:-local-dashboard}"
 
 volumes:
+  payments:
   sqldata:

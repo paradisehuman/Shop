@@ -1,5 +1,9 @@
 using System.Text.Json;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
+using Shop.Domain.Entities;
+using Shop.Domain.Enums;
+using Shop.Domain.ValueObjects;
 
 namespace Shop.Tests.Api;
 
@@ -56,6 +60,73 @@ public class GraphQLTests(ShopApiFactory factory) : ApiTestBase(factory)
         var error = await QueryErrorAsync(Client, "{ products(first: 51) { nodes { id } } }");
 
         error.GetProperty("message").GetString().Should().Contain("maximum allowed items per page");
+    }
+
+    [Fact]
+    public async Task Payments_Should_BeReadable_FromTheCheckoutToTheOrder()
+    {
+        const string fields = "id status amount address { name street postalCode city country }";
+        var customer = await CreateCustomerAsync();
+        var basket = await CreateBasketAsync(customer);
+        await AddItemAsync(customer, basket, await CreateProductAsync(price: 12.5m, stock: 5), 2);
+        var url = await StartPayingAsync(customer, basket);
+        var id = PaymentIdOf(url);
+        var query = $$"""{ payment(id: "{{id}}") { {{fields}} } openPayment { {{fields}} } orders { payment { status amount } } }""";
+
+        var before = await QueryAsync(customer, query);
+        await RunningPayments.PayAsync(url);
+        await CheckAsync(customer, id);
+        var after = await QueryAsync(customer, query);
+
+        var open = $$$"""{"id":"{{{id}}}","status":"OPEN","amount":25.00,"address":{"name":"Sara Miller","street":"12 Lake Road","postalCode":"K1A 0B1","city":"Ottawa","country":"Canada"}}""";
+        before.GetProperty("payment").GetRawText().Should().Be(open);
+        before.GetProperty("openPayment").GetRawText().Should().Be(open);
+        after.GetRawText().Should().Be(
+            $$$"""{"payment":{"id":"{{{id}}}","status":"COMPLETED","amount":25.00,"address":null},"openPayment":null,"orders":[{"payment":{"status":"COMPLETED","amount":25.00}}]}""");
+    }
+
+    [Fact]
+    public async Task AFreeOrder_Should_HaveNoPayment()
+    {
+        var customer = await CreateCustomerAsync();
+        var basket = await CreateBasketAsync(customer);
+        await AddItemAsync(customer, basket, await CreateProductAsync(price: 0m, stock: 5), 1);
+
+        (await CheckoutAsync(customer, basket)).EnsureSuccessStatusCode();
+
+        (await QueryAsync(customer, "{ orders { payment { status } } }")).GetRawText().Should().Be("""{"orders":[{"payment":null}]}""");
+    }
+
+    [Fact]
+    public async Task ReturnedPayments_Should_ShowMoneyThatWentBack_WithoutAnOrder_ForThirtyDays()
+    {
+        var customer = await CreateCustomerAsync();
+        var basket = await BuyAsync(customer, await CreateProductAsync(price: 10m, stock: 5), 1);
+        var customerId = await Factory.QueryAsync(db => db.Baskets.Where(b => b.Id == basket).Select(b => b.CustomerId).SingleAsync());
+        var expected = new List<string>();
+        await Factory.QueryAsync(async db =>
+        {
+            // Cancelling will return this one's money too. The page shows that at its order.
+            await db.Payments.Where(p => p.BasketId == basket).ExecuteUpdateAsync(set => set
+                .SetProperty(p => p.Status, PaymentStatus.Returned).SetProperty(p => p.ReturningSince, DateTimeOffset.UtcNow));
+            foreach (var (days, isReturned) in new[] { (31, true), (29, true), (0, false) })
+            {
+                var payment = new Payment(customerId, Guid.NewGuid(), new Price(20m + days), TestAddress.Home, DateTimeOffset.UtcNow);
+                payment.Refuse();
+                if (isReturned) payment.ConfirmReturned();
+                else payment.TryReturnLater(DateTimeOffset.UtcNow);
+                payment.ClearDomainEvents();
+                db.Add(payment).Property(p => p.ReturningSince).CurrentValue = DateTimeOffset.UtcNow.AddDays(-days);
+                if (days < 30) expected.Insert(0, $$"""{"id":"{{payment.Id}}","status":"{{(isReturned ? "RETURNED" : "RETURNING")}}","amount":{{20 + days}}.00}""");
+            }
+            return await db.SaveChangesAsync();
+        });
+
+        var data = await QueryAsync(customer, "{ returnedPayments { id status amount } }");
+
+        data.GetProperty("returnedPayments").GetRawText().Should().Be($"[{string.Join(",", expected)}]"); // the newest first
+        await Factory.QueryAsync(db => db.Payments.Where(p => p.CustomerId == customerId && p.Status == PaymentStatus.Returning)
+            .ExecuteDeleteAsync()); // or the health gets worse
     }
 
     [Fact]

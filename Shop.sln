@@ -4,6 +4,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shop", "Shop\Shop.csproj", 
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shop.Tests", "Shop.Tests\Shop.Tests.csproj", "{0C49AA80-0438-444E-A4A7-A77EC1C789DD}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FakePayments", "fake-payments\FakePayments.csproj", "{ED0D0497-5CE5-439B-8147-435C670ACEAB}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -18,5 +20,9 @@ Global
 		{0C49AA80-0438-444E-A4A7-A77EC1C789DD}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{0C49AA80-0438-444E-A4A7-A77EC1C789DD}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{0C49AA80-0438-444E-A4A7-A77EC1C789DD}.Release|Any CPU.Build.0 = Release|Any CPU
+		{ED0D0497-5CE5-439B-8147-435C670ACEAB}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{ED0D0497-5CE5-439B-8147-435C670ACEAB}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{ED0D0497-5CE5-439B-8147-435C670ACEAB}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{ED0D0497-5CE5-439B-8147-435C670ACEAB}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

@@ -26,8 +26,12 @@ export async function query<TResult, TVariables>(
   return body.data
 }
 
-/** Changes data through REST. Returns the ID if the request created something. */
-export async function change(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: object): Promise<string> {
+/** Changes data through REST. Returns the answer, or null if it is empty. */
+export async function change<TAnswer = unknown>(
+  method: 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  body?: object,
+): Promise<TAnswer> {
   const response = await send(method, path, body)
   if (response.status === 401) throw new ApiError('Please sign in first.', true)
   if (response.status === 403) throw new ApiError('Only an admin can do this.')
@@ -37,8 +41,7 @@ export async function change(method: 'POST' | 'PUT' | 'DELETE', path: string, bo
     const message = problem?.detail ?? Object.values<string[]>(problem?.errors ?? {})[0]?.[0]
     throw message ? new ApiError(message) : unreachable()
   }
-  const created = await response.json().catch(() => null)
-  return created?.id
+  return response.json().catch(() => null)
 }
 
 async function send(method: string, path: string, body?: object) {

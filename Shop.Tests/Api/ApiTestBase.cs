@@ -69,8 +69,34 @@ public abstract class ApiTestBase(ShopApiFactory factory)
     {
         var basket = await CreateBasketAsync(customer);
         (await AddItemAsync(customer, basket, product, quantity)).StatusCode.Should().Be(HttpStatusCode.OK);
-        (await CheckoutAsync(customer, basket)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await PurchaseAsync(customer, basket);
         return basket;
+    }
+
+    /// <summary>Checks out, pays and comes back to the shop. Then the order exists.</summary>
+    protected static async Task PurchaseAsync(HttpClient customer, Guid basket, decimal? expectedTotal = null)
+    {
+        var url = await StartPayingAsync(customer, basket, expectedTotal);
+        await RunningPayments.PayAsync(url);
+        (await CheckAsync(customer, PaymentIdOf(url))).Should().Be("completed");
+    }
+
+    /// <summary>Checks out and returns the address of the payment page.</summary>
+    protected static async Task<string> StartPayingAsync(HttpClient customer, Guid basket, decimal? expectedTotal = null)
+    {
+        var response = await CheckoutAsync(customer, basket, expectedTotal);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<CheckoutResponse>())!.PaymentUrl!;
+    }
+
+    protected static Guid PaymentIdOf(string url) => Guid.Parse(url.Split('/')[^1]);
+
+    /// <summary>Returns the status, such as "completed".</summary>
+    protected static async Task<string> CheckAsync(HttpClient customer, Guid payment)
+    {
+        var response = await customer.PostAsync($"/api/Payment/{payment}/check", null);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<PaymentResponse>())!.Status;
     }
 
     protected Task<int> StockAsync(Guid product) =>

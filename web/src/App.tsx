@@ -9,6 +9,7 @@ import { ForgotPasswordPage } from './pages/ForgotPasswordPage'
 import { ManagePage } from './pages/ManagePage'
 import { OrdersPage } from './pages/OrdersPage'
 import { OrdersToShipPage } from './pages/OrdersToShipPage'
+import { PaymentPage } from './pages/PaymentPage'
 import { ProductsPage } from './pages/ProductsPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
 import { SignInPage } from './pages/SignInPage'
@@ -35,6 +36,7 @@ export function App() {
             <Route element={<SignedInOnly />}>
               <Route path="/basket" element={<BasketPage />} />
               <Route path="/checkout" element={<CheckoutPage />} />
+              <Route path="/payment/:id" element={<PaymentPage />} />
               <Route path="/orders" element={<OrdersPage />} />
               <Route element={<AdminOnly />}>
                 <Route path="/manage" element={<ManagePage />} />

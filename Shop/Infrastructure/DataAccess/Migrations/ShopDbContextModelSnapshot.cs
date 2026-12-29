@@ -16,7 +16,7 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229133432_AddStockReminders";
+    public override string LastMigrationId => "20261229152714_AddPayments";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -234,6 +234,9 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("CustomerId")
                     .HasColumnType("uniqueidentifier");
 
+                b.Property<Guid?>("PaymentId")
+                    .HasColumnType("uniqueidentifier");
+
                 b.Property<byte[]>("RowVersion")
                     .IsConcurrencyToken()
                     .ValueGeneratedOnAddOrUpdate()
@@ -249,6 +252,10 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("CreatedAt")
                     .HasFilter("[ShippedAt] IS NULL AND [CancelledAt] IS NULL");
+
+                b.HasIndex("PaymentId")
+                    .IsUnique()
+                    .HasFilter("[PaymentId] IS NOT NULL");
 
                 b.ToTable("Orders");
             });
@@ -277,6 +284,51 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("OrderId");
 
                 b.ToTable("OrderItem");
+            });
+
+        modelBuilder.Entity("Shop.Domain.Entities.Payment", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("BasketId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("CustomerId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset>("EndsAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("NextTryOn")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("ReturningSince")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<byte[]>("RowVersion")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("rowversion");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CustomerId")
+                    .IsUnique()
+                    .HasFilter("[Status] = 'Open'");
+
+                b.HasIndex("Status");
+
+                b.ToTable("Payments");
             });
 
         modelBuilder.Entity("Shop.Domain.Entities.Product", b =>
@@ -574,22 +626,9 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Shop.Domain.Entities.Order", b =>
             {
-                b.OwnsOne("Shop.Domain.ValueObjects.Price", "TotalPrice", b1 =>
-                    {
-                        b1.Property<Guid>("OrderId")
-                            .HasColumnType("uniqueidentifier");
-
-                        b1.Property<decimal>("Value")
-                            .HasColumnType("decimal(18,2)")
-                            .HasColumnName("TotalPrice");
-
-                        b1.HasKey("OrderId");
-
-                        b1.ToTable("Orders");
-
-                        b1.WithOwner()
-                            .HasForeignKey("OrderId");
-                    });
+                b.HasOne("Shop.Domain.Entities.Payment", "Payment")
+                    .WithOne()
+                    .HasForeignKey("Shop.Domain.Entities.Order", "PaymentId");
 
                 b.OwnsOne("Shop.Domain.ValueObjects.Address", "Address", b1 =>
                     {
@@ -629,7 +668,26 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
                             .HasForeignKey("OrderId");
                     });
 
+                b.OwnsOne("Shop.Domain.ValueObjects.Price", "TotalPrice", b1 =>
+                    {
+                        b1.Property<Guid>("OrderId")
+                            .HasColumnType("uniqueidentifier");
+
+                        b1.Property<decimal>("Value")
+                            .HasColumnType("decimal(18,2)")
+                            .HasColumnName("TotalPrice");
+
+                        b1.HasKey("OrderId");
+
+                        b1.ToTable("Orders");
+
+                        b1.WithOwner()
+                            .HasForeignKey("OrderId");
+                    });
+
                 b.Navigation("Address");
+
+                b.Navigation("Payment");
 
                 b.Navigation("TotalPrice")
                     .IsRequired();
@@ -661,6 +719,69 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
                     });
 
                 b.Navigation("UnitPrice")
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Shop.Domain.Entities.Payment", b =>
+            {
+                b.OwnsOne("Shop.Domain.ValueObjects.Address", "Address", b1 =>
+                    {
+                        b1.Property<Guid>("PaymentId")
+                            .HasColumnType("uniqueidentifier");
+
+                        b1.Property<string>("City")
+                            .IsRequired()
+                            .HasMaxLength(200)
+                            .HasColumnType("nvarchar(200)");
+
+                        b1.Property<string>("Country")
+                            .IsRequired()
+                            .HasMaxLength(200)
+                            .HasColumnType("nvarchar(200)");
+
+                        b1.Property<string>("Name")
+                            .IsRequired()
+                            .HasMaxLength(200)
+                            .HasColumnType("nvarchar(200)");
+
+                        b1.Property<string>("PostalCode")
+                            .IsRequired()
+                            .HasMaxLength(200)
+                            .HasColumnType("nvarchar(200)");
+
+                        b1.Property<string>("Street")
+                            .IsRequired()
+                            .HasMaxLength(200)
+                            .HasColumnType("nvarchar(200)");
+
+                        b1.HasKey("PaymentId");
+
+                        b1.ToTable("Payments");
+
+                        b1.WithOwner()
+                            .HasForeignKey("PaymentId");
+                    });
+
+                b.OwnsOne("Shop.Domain.ValueObjects.Price", "Amount", b1 =>
+                    {
+                        b1.Property<Guid>("PaymentId")
+                            .HasColumnType("uniqueidentifier");
+
+                        b1.Property<decimal>("Value")
+                            .HasColumnType("decimal(18,2)")
+                            .HasColumnName("Amount");
+
+                        b1.HasKey("PaymentId");
+
+                        b1.ToTable("Payments");
+
+                        b1.WithOwner()
+                            .HasForeignKey("PaymentId");
+                    });
+
+                b.Navigation("Address");
+
+                b.Navigation("Amount")
                     .IsRequired();
             });
 

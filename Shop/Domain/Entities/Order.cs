@@ -20,6 +20,9 @@ public class Order : IAggregateRoot, IHasDomainEvents
     /// <summary>Kept because the prices can't always tell: 5% of a few cents rounds to nothing.</summary>
     public bool UsedDiscount { get; private set; }
 
+    /// <summary>Null for orders from before the shop took payments, and for those that cost nothing.</summary>
+    public Payment? Payment { get; private set; }
+
     /// <summary>An order is being prepared until it is either shipped or cancelled.</summary>
     public DateTimeOffset? ShippedAt { get; private set; }
     public DateTimeOffset? CancelledAt { get; private set; }
@@ -31,7 +34,7 @@ public class Order : IAggregateRoot, IHasDomainEvents
     }
 
     public Order(Guid customerId, IEnumerable<BasketItem> items, Price totalPrice, Address address,
-        bool usedDiscount = false)
+        bool usedDiscount = false, Payment? payment = null)
     {
         // Set here because OrderCreatedEvent copies the id before the order is saved.
         Id = Guid.NewGuid();
@@ -41,6 +44,7 @@ public class Order : IAggregateRoot, IHasDomainEvents
         TotalPrice = totalPrice;
         Address = address;
         UsedDiscount = usedDiscount;
+        Payment = payment;
         _domainEvents.Add(new OrderCreatedEvent(this));
     }
 
