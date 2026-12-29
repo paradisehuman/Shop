@@ -26,7 +26,7 @@ type Props = {
 export function OpenPayment({ basketId, payment, checkout, stop }: Props) {
   const afterCheckout = useAfterCheckout()
   const navigate = useNavigate()
-  const isLeaving = checkout.isPending || checkout.isSuccess
+  const isBusy = checkout.isPending || stop.isPending
 
   return (
     <section className="card" aria-labelledby="open-payment">
@@ -35,38 +35,34 @@ export function OpenPayment({ basketId, payment, checkout, stop }: Props) {
         <span>You pay</span>
         <strong>{money(payment.amount)}</strong>
       </p>
-      {isLeaving ? (
-        <Leaving />
-      ) : (
-        <>
-          <button
-            type="button"
-            disabled={stop.isPending}
-            onClick={() => {
-              stop.reset() // with its error
-              checkout.mutate(
-                { basketId, address: payment.address!, expectedTotal: payment.amount }, // open payments have an address
-                { onSuccess: afterCheckout },
-              )
-            }}
-          >
-            Continue paying
-          </button>
-          <button
-            type="button"
-            className="secondary"
-            disabled={stop.isPending}
-            onClick={() => {
-              checkout.reset()
-              // If it wasn't stopped, the customer has just paid. That page knows what to say.
-              stop.mutate(payment.id, { onSuccess: (status) => status !== 'notPaid' && navigate(`/payment/${payment.id}`) })
-            }}
-          >
-            Stop paying
-          </button>
-          <p className="muted">Stop paying to change the basket.</p>
-        </>
-      )}
+      {(checkout.isPending || checkout.isSuccess) && <Leaving />}
+      {/* They also stay while the browser leaves. It doesn't say if it never gets to the payment page. */}
+      <button
+        type="button"
+        disabled={isBusy}
+        onClick={() => {
+          stop.reset() // with its error
+          checkout.mutate(
+            { basketId, address: payment.address!, expectedTotal: payment.amount }, // open payments have an address
+            { onSuccess: afterCheckout },
+          )
+        }}
+      >
+        Continue paying
+      </button>
+      <button
+        type="button"
+        className="secondary"
+        disabled={isBusy}
+        onClick={() => {
+          checkout.reset()
+          // If it wasn't stopped, the customer has just paid. That page knows what to say.
+          stop.mutate(payment.id, { onSuccess: (status) => status !== 'notPaid' && navigate(`/payment/${payment.id}`) })
+        }}
+      >
+        Stop paying
+      </button>
+      <p className="muted">Stop paying to change the basket.</p>
     </section>
   )
 }

@@ -39,8 +39,9 @@ function Checkout() {
   /** Null until the customer types. Kept here, so that it survives a refused purchase, which hides the form for a moment. */
   const [typed, setTyped] = useState<Address | null>(null)
 
-  // The basket is already gone while the rest reloads, so don't call it empty.
-  if (checkout.isPending || checkout.isSuccess) {
+  // After a free purchase, the basket is already gone while the rest reloads, so don't call it empty. An open payment
+  // shows `OpenPayment`, also while the browser leaves: it doesn't say if it never gets to the payment page.
+  if ((checkout.isPending && !basket.data?.payment) || checkout.data === null) {
     return checkout.variables.expectedTotal > 0 ? <Leaving /> : <p role="status">Completing your purchase…</p>
   }
   const error = basket.error ?? discount.error ?? orders.error
