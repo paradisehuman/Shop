@@ -14,10 +14,9 @@ export function PaymentPage() {
     <>
       <title>Payment · Shop</title>
       <h1>Payment</h1>
-      {error ? (
-        <LoadError error={error} onRetry={refetch} />
-      ) : !payment || payment.status === 'OPEN' ? (
-        <p role="status">We're checking your payment…</p>
+      {error && <LoadError error={error} onRetry={refetch} />}
+      {!payment || payment.status === 'OPEN' ? (
+        !error && <p role="status">We're checking your payment…</p>
       ) : (
         <ReturnedMoney payment={payment} />
       )}

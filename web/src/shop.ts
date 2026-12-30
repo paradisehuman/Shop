@@ -235,7 +235,7 @@ export function useProducts() {
 
 /**
  * Reads something that belongs to the signed-in customer. The email in the key keeps customers apart.
- * It asks again every five seconds, like the shop's job for refunds, while `isWaiting` says that the answer will change.
+ * It asks again while `isWaiting` says that a refund will change the answer.
  */
 function useMine<T>(name: string, queryFn: () => Promise<T>, isWaiting?: (data: T) => boolean) {
   const { data: me } = useMe()
@@ -243,7 +243,7 @@ function useMine<T>(name: string, queryFn: () => Promise<T>, isWaiting?: (data: 
     queryKey: [name, me?.email],
     queryFn,
     enabled: !!me,
-    refetchInterval: ({ state }) => (state.data !== undefined && isWaiting?.(state.data as T) ? 5000 : false),
+    refetchInterval: ({ state }) => (state.data !== undefined && isWaiting?.(state.data as T) ? refundInterval : false),
   })
 }
 
@@ -268,16 +268,18 @@ export const useReturnedPayments = () =>
     (payments) => payments.some(isReturning),
   )
 
-/** Asks the shop how a payment ended, and again every three seconds until it knows. */
+/** Asks the shop how a payment ended, and again until it knows. If the money goes back, also until it has arrived. */
 export function useCheckedPayment(id: string) {
   const client = useQueryClient()
   const { data: me } = useMe()
+  const queryKey = ['checkedPayment', me?.email, id]
   return useQuery({
-    queryKey: ['checkedPayment', me?.email, id],
+    queryKey,
     queryFn: async () => {
       await change('POST', `/api/Payment/${id}/check`)
       const { payment } = await query(PaymentQuery, { id })
-      if (payment?.status !== 'OPEN') {
+      const last = client.getQueryData<typeof payment>(queryKey)
+      if (payment?.status !== 'OPEN' && payment?.status !== last?.status) {
         // The basket and the orders are different now. The next page must not show the old ones first, so what is
         // not on screen is forgotten: `invalidateQueries` reloads only the rest.
         const others = { predicate: ({ queryKey }: Query) => queryKey[0] !== 'checkedPayment' }
@@ -286,7 +288,7 @@ export function useCheckedPayment(id: string) {
       }
       return payment ?? null
     },
-    refetchInterval: ({ state }) => (state.data?.status === 'OPEN' ? 3000 : false),
+    refetchInterval: ({ state: { data } }) => (data?.status === 'OPEN' ? 3000 : data && isReturning(data) ? refundInterval : false),
     enabled: !!me,
   })
 }
@@ -307,6 +309,9 @@ export const useOrders = ({ followRefunds = false } = {}) =>
   )
 
 const isReturning = ({ status }: { status: string }) => status === 'RETURNING'
+
+/** Five seconds, like the shop's job that sends the money back. */
+const refundInterval = 5000
 
 /** Every product, on sale or not. Only the admin can read them. */
 export function useAllProducts() {

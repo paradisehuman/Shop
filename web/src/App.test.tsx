@@ -1729,8 +1729,9 @@ test('only paid orders that still count say so', async () => {
   expect(orders.map((order) => within(order).queryByText('Paid') !== null)).toEqual([true, true, false, false])
 })
 
-/** How often the list of orders was read. */
-const ordersRead = () => vi.mocked(fetch).mock.calls.filter(([, request]) => String(request?.body).includes('query Orders ')).length
+/** How often a query was sent, by its name. */
+const timesRead = (name: string) => vi.mocked(fetch).mock.calls.filter(([, request]) => String(request?.body).includes(`query ${name}`)).length
+const ordersRead = () => timesRead('Orders ')
 
 test('a refund shows on the orders page by itself, and then the page stops asking', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
@@ -1786,6 +1787,40 @@ test('the checkout does not keep asking for a refund', async () => {
     expect(before).toBeGreaterThan(0)
     await vi.advanceTimersByTimeAsync(20000)
     expect(ordersRead()).toBe(before)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('the payment page shows by itself when the money is back, and then stops asking', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const payment = addPayment({ atProvider: 'paid', isRefused: true })
+    open('/payment/payment-0')
+    expect(await screen.findByText(/Your \$100.00 is on its way back/)).toBeVisible()
+
+    // Nothing has changed yet, so the rest of the page isn't read again.
+    const basketReads = timesRead('OpenBasket ')
+    const paymentReads = timesRead('Payment(')
+    await vi.advanceTimersByTimeAsync(5000)
+    await waitFor(() => expect(timesRead('Payment(')).toBeGreaterThan(paymentReads))
+    expect(timesRead('OpenBasket ')).toBe(basketReads)
+
+    // The notice stays while the shop doesn't answer.
+    api.down = true
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(screen.getByText(/Your \$100.00 is on its way back/)).toBeVisible()
+
+    api.down = false
+    payment.status = 'RETURNED'
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(await screen.findByText(/Your \$100.00 was returned/)).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    const before = timesRead('Payment(')
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(timesRead('Payment(')).toBe(before)
   } finally {
     vi.useRealTimers()
   }
