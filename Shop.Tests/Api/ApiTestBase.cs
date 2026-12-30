@@ -37,6 +37,16 @@ public abstract class ApiTestBase(ShopApiFactory factory)
         return customer;
     }
 
+    /// <summary>One who gets emails about purchases.</summary>
+    protected async Task<(HttpClient Client, string Email)> CreateConfirmedCustomerAsync()
+    {
+        var (customer, email) = (Factory.CreateClient(), NewEmail());
+        (await RegisterAsync(customer, email)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await Factory.QueryAsync(db => db.Users.Where(a => a.Email == email)
+            .ExecuteUpdateAsync(set => set.SetProperty(a => a.EmailConfirmed, true)));
+        return (customer, email);
+    }
+
     protected static string NewEmail() => $"{Guid.NewGuid():N}@example.com";
 
     protected static Task<HttpResponseMessage> RegisterAsync(HttpClient client, string email,

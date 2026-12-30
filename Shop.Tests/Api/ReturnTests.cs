@@ -230,6 +230,29 @@ public class ReturnTests(ShopApiFactory factory) : ApiTestBase(factory)
             .Should().Be("Shop Returns, 1 Example Street, 12345 Example City");
     }
 
+    [Fact]
+    public async Task AReturn_Should_SendTwoEmails()
+    {
+        var (customer, email) = await CreateConfirmedCustomerAsync();
+        var product = await CreateProductAsync(price: 10m, stock: 5, "Mug");
+        var order = await ShippedOrderAsync(customer, product, 1);
+        var number = order.ToString()[..8];
+
+        var parcel = await RegisteredAsync(customer, order, (product, 1));
+        await WaitUntilAsync(async () => (await ReturnEmailsAsync()).Count == 1);
+        await ReceiveAsync(await Factory.GetAdminAsync(), order, parcel, (product, 1));
+        await WaitUntilAsync(async () => (await ReturnEmailsAsync()).Count == 2);
+
+        var emails = await ReturnEmailsAsync();
+        emails.Should().ContainSingle(e => e.Subject == $"Your return for order {number}")
+            .Which.Text.Should().Contain("1 Example Street").And.Contain("You get $10.00 back");
+        emails.Should().ContainSingle(e => e.Subject == $"Your return for order {number} has arrived")
+            .Which.Text.Should().Contain("$10.00 is on its way back.").And.Contain("The 5% off");
+
+        async Task<List<ReceivedEmail>> ReturnEmailsAsync() =>
+            (await Factory.ReadEmailsAsync(email)).Where(e => e.Subject.StartsWith("Your return")).ToList();
+    }
+
     private static Task<HttpResponseMessage> RegisterReturnAsync(HttpClient client, Guid order, params (Guid Product, int Quantity)[] items) =>
         client.PostAsJsonAsync($"/api/Order/{order}/returns", new { items = items.Select(i => new { productId = i.Product, quantity = i.Quantity }) });
 
