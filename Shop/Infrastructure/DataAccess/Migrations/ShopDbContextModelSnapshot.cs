@@ -16,7 +16,7 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230094227_AddReturns";
+    public override string LastMigrationId => "20261230100715_AddReturnClosedAt";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -292,6 +292,9 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uniqueidentifier");
 
                 b.Property<DateTimeOffset?>("ArrivedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("ClosedAt")
                     .HasColumnType("datetimeoffset");
 
                 b.Property<DateTimeOffset>("CreatedAt")

@@ -1,7 +1,7 @@
 import { type FormEvent, useRef, useState } from 'react'
 import { dateTime } from './dates'
 import { money } from './money'
-import { numberOf } from './orders'
+import { AskFirst, numberOf } from './orders'
 import { type useChangeReturn, type useOrders, useReturnAddress } from './shop'
 
 type Order = NonNullable<ReturnType<typeof useOrders>['data']>[number]
@@ -25,15 +25,7 @@ export function OrderReturns({ order, change }: { order: Order; change: ReturnCh
         {!(isExpected && hasMoney) && <p className="label">{statusLabel(parcel)}</p>}
         {isExpected && (
           <>
-            <button
-              type="button"
-              className="quiet"
-              disabled={change.isPending}
-              aria-label={`Withdraw return of ${itemsOf(parcel)} from order ${numberOf(order.id)}`}
-              onClick={() => change.mutate({ type: 'withdraw', orderId: order.id, id: parcel.id })}
-            >
-              Withdraw
-            </button>
+            <Withdraw order={order} parcel={parcel} change={change} />
             <SendTo />
           </>
         )}
@@ -41,6 +33,32 @@ export function OrderReturns({ order, change }: { order: Order; change: ReturnCh
     )
   })
 }
+
+/** Asks first only if the items could not be returned again. */
+function Withdraw({ order, parcel, change }: { order: Order; parcel: OrderReturn; change: ReturnChange }) {
+  const label = `Withdraw return of ${itemsOf(parcel)} from order ${numberOf(order.id)}`
+  const withdraw = () => change.mutate({ type: 'withdraw', orderId: order.id, id: parcel.id })
+
+  if (isOver(order)) {
+    return (
+      <AskFirst
+        action="Withdraw"
+        label={label}
+        question="Withdraw this return? The time is over, so you can't return these items again."
+        yes="Yes, withdraw it"
+        isPending={change.isPending}
+        onYes={withdraw}
+      />
+    )
+  }
+  return (
+    <button type="button" className="quiet" disabled={change.isPending} aria-label={label} onClick={withdraw}>
+      Withdraw
+    </button>
+  )
+}
+
+const isOver = ({ returnableUntil }: Order) => !!returnableUntil && new Date(returnableUntil) < new Date()
 
 function statusLabel({ status, amount }: OrderReturn) {
   switch (status) {
@@ -76,7 +94,7 @@ export function ReturnItems({ order, change }: { order: Order; change: ReturnCha
   if (items.length === 0 || !order.returnableUntil) return null
   if (!isOpen) {
     // A form that is open stays, also when the time is over. The shop then says so.
-    if (new Date(order.returnableUntil) < new Date()) return null
+    if (isOver(order)) return null
     return (
       <button type="button" className="secondary" aria-label={label} autoFocus={isOpen === false} onClick={() => setIsOpen(true)}>
         Return items
@@ -110,10 +128,10 @@ export function ReturnItems({ order, change }: { order: Order; change: ReturnCha
         What do you send back? {order.payment && 'You get back what you paid for them when they arrive. '}
         Choose by {dateTime(order.returnableUntil)}. The parcel may arrive later.
       </p>
-      {items.map(({ productId, productTitle, left }) => (
+      {items.map(({ productId, productTitle, left }, index) => (
         <label key={productId}>
           {productTitle}, up to {left}
-          <input type="number" name={productId} defaultValue={0} min={0} max={left} required />
+          <input type="number" name={productId} defaultValue={0} min={0} max={left} required autoFocus={index === 0} />
         </label>
       ))}
       {!order.usedDiscount && <p>If you return everything, the 5% off your next purchase goes too.</p>}

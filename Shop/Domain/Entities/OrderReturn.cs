@@ -20,6 +20,9 @@ public class OrderReturn
     /// <summary>Also since when the money has to go back.</summary>
     public DateTimeOffset? ArrivedAt { get; private set; }
 
+    /// <summary>Gives the customer time to register what the shop did not get.</summary>
+    public DateTimeOffset? ClosedAt { get; private set; }
+
     /// <summary>
     /// What was paid for the items. Known once they have arrived, and kept also if there was no payment, or the total of all
     /// discounts would be wrong.
@@ -54,10 +57,11 @@ public class OrderReturn
         Status = ReturnStatus.Withdrawn;
     }
 
-    internal void Close()
+    internal void Close(DateTimeOffset now)
     {
         ExpectParcel();
         Status = ReturnStatus.Closed;
+        ClosedAt = now;
     }
 
     /// <param name="sellable">How many of each product can be sold again. The caller puts them back into stock.</param>

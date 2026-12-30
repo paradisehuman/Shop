@@ -29,7 +29,7 @@ public class ReturnService(
     public async Task CloseAsync(Guid orderId, Guid returnId)
     {
         var order = await FindAsync(orderId);
-        order.CloseReturn(returnId);
+        order.CloseReturn(returnId, DateTimeOffset.UtcNow);
         await orderRepository.SaveAsync(order);
     }
 

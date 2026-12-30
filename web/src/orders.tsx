@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import type { useChangeOrder } from './shop'
 import { ChangeError } from './ui'
 
@@ -57,8 +57,8 @@ export function AskFirst({ action, label, question, yes, isPending, onYes }: Ask
   )
 }
 
-/** Says how the last change of an order went. */
-export function OrderChangeResult({ change }: { change: OrderChange }) {
+/** Says how the last change of an order went. Other messages go inside, so that they don't cover each other. */
+export function OrderChangeResult({ change, children }: { change: OrderChange; children?: ReactNode }) {
   return (
     <div className="toast">
       <ChangeError error={change.error} />
@@ -69,6 +69,7 @@ export function OrderChangeResult({ change }: { change: OrderChange }) {
             Order {numberOf(change.variables.id)} is {change.variables.type === 'ship' ? 'marked as shipped' : 'cancelled'}.
           </p>
         )}
+        {children}
       </div>
     </div>
   )

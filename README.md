@@ -317,7 +317,7 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 - Products have no page of their own, so the email about one that is back leads to the list of products.
 - Payments are only a test.
 - Orders can only be cancelled as a whole.
-- A return arrives as a whole too. If something is missing, the admin closes it, and the customer registers what was really sent. Damaged items are refunded in full.
+- A return arrives as a whole too. If something is missing, the admin closes it, and the customer registers what was really sent, with at least 14 more days for it. Damaged items are refunded in full.
 - The shop doesn't know when an order is delivered, so the 30 days for returning it start when it is shipped. Orders from before the shop asked for an address count as shipped.
 - Most event consumers only log what they receive.
 

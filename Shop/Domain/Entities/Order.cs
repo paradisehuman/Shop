@@ -12,6 +12,12 @@ public class Order : IAggregateRoot, IHasDomainEvents
     /// <summary>Counts from shipping, because the shop doesn't know when an order arrives.</summary>
     public static readonly TimeSpan ReturnPeriod = TimeSpan.FromDays(30);
 
+    /// <summary>
+    /// If something was missing in a parcel, the shop closes the return, and the customer registers what was really sent. The
+    /// normal time can be over by then.
+    /// </summary>
+    public static readonly TimeSpan TimeAfterClosing = TimeSpan.FromDays(14);
+
     public Guid Id { get; private set; }
     public Guid CustomerId { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
@@ -35,7 +41,8 @@ public class Order : IAggregateRoot, IHasDomainEvents
     public List<OrderReturn> Returns { get; private set; } = [];
 
     /// <summary>The last moment to register a return. The parcel may arrive later. Null unless the order is shipped.</summary>
-    public DateTimeOffset? ReturnableUntil => ShippedAt + ReturnPeriod;
+    public DateTimeOffset? ReturnableUntil =>
+        Returns.Select(r => r.ClosedAt + TimeAfterClosing).Append(ShippedAt + ReturnPeriod).Max();
 
     /// <summary>Every item is back in the shop.</summary>
     public bool IsReturned => Items.Count > 0 && Items.All(item =>
@@ -113,8 +120,8 @@ public class Order : IAggregateRoot, IHasDomainEvents
     /// <summary>By the customer, who keeps the items. They can be returned again.</summary>
     public void WithdrawReturn(Guid returnId) => FindReturn(returnId).Withdraw();
 
-    /// <summary>By the admin, if the parcel never comes. No money moves.</summary>
-    public void CloseReturn(Guid returnId) => FindReturn(returnId).Close();
+    /// <summary>By the admin, if the parcel never comes or is incomplete. No money moves, and the customer can register another return.</summary>
+    public void CloseReturn(Guid returnId, DateTimeOffset now) => FindReturn(returnId).Close(now);
 
     /// <summary>
     /// The parcel is here, and its money goes back, so the payment must be loaded: a missing one looks like an order without a

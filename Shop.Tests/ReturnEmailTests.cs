@@ -123,7 +123,7 @@ public class ReturnEmailTests
         {
             var parcel = Register(o, 1);
             if (end == "withdrawn") o.WithdrawReturn(parcel.Id);
-            else if (end == "closed") o.CloseReturn(parcel.Id);
+            else if (end == "closed") o.CloseReturn(parcel.Id, Now);
             else Receive(o, parcel);
         });
 

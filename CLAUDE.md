@@ -125,6 +125,7 @@ An `OrderReturn` belongs to its `Order`, and only the order changes it, except f
 - A return without a payment or worth $0.00 ends as `Arrived`. The provider refuses to refund nothing, and would be asked for ever.
 - `Order.Payment` stays `Completed`. The return has its own status, and `PaymentService.RefundReturnAsync` uses its ID as the ID of the refund.
 - Receiving needs the payment loaded, like cancelling. A missing one would end the return as `Arrived`, and the money would stay.
+- `Order.ReturnableUntil` depends on the returns, because closing one gives at least 14 more days (`Order.TimeAfterClosing`). Calculate with it, never with `ShippedAt`.
 - The waiting discount is taken back only when everything has arrived (`Order.IsReturned`).
 - `OrderView.Projection` leaves out the returns, so use it only for orders that are not shipped.
 

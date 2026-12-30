@@ -1900,6 +1900,7 @@ test('a customer returns part of an order', async () => {
   await user.click(await returnButton())
   const lamps = screen.getByRole('spinbutton', { name: 'Lamp, up to 2' })
   expect(lamps).toHaveValue(0)
+  expect(lamps).toHaveFocus()
   expect(lamps).toHaveAttribute('min', '0')
   expect(lamps).toHaveAttribute('max', '2')
 
@@ -1910,6 +1911,7 @@ test('a customer returns part of an order', async () => {
   expect(await screen.findByText('Send it to: Shop Returns, 1 Example Street, 12345 Example City')).toBeVisible()
   expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
   expect(screen.getByText('Paid')).toBeVisible()
+  expect((await screen.findByText('Your return for order order-0 is registered.')).closest('[role=status]')).toBeVisible()
 
   await user.click(await returnButton())
   expect(screen.getByRole('spinbutton', { name: 'Lamp, up to 1' })).toHaveAttribute('max', '1')
@@ -1965,9 +1967,21 @@ test('a customer withdraws a return', async () => {
   await user.click(await screen.findByRole('button', { name: 'Withdraw return of 2 × Lamp from order order-0' }))
 
   expect(await screen.findByText('Withdrawn')).toBeVisible()
+  expect((await screen.findByText('Your return for order order-0 is withdrawn.')).closest('[role=status]')).toBeVisible()
   expect(screen.queryByText(/^Send it to/)).not.toBeInTheDocument()
   await user.click(await returnButton())
   expect(screen.getByRole('spinbutton', { name: 'Lamp, up to 2' })).toBeVisible()
+})
+
+test('withdrawing asks first when the time for another return is over', async () => {
+  addOrders(shipped({ returnableUntil: new Date(Date.now() - 1000).toISOString(), returns: [parcel('EXPECTED')] }))
+  const user = open('/orders')
+  await user.click(await screen.findByRole('button', { name: 'Withdraw return of 1 × Lamp from order order-0' }))
+  expect(screen.getByRole('group')).toHaveTextContent("Withdraw this return? The time is over, so you can't return these items again.")
+  expect(api.orders[0].returns[0].status).toBe('EXPECTED')
+
+  await user.click(screen.getByRole('button', { name: 'Yes, withdraw it' }))
+  expect(await screen.findByText('Withdrawn')).toBeVisible()
 })
 
 test('each status of a return says what happens to the money', async () => {

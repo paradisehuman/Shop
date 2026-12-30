@@ -74,6 +74,14 @@ public class UpgradeTests(ShopApiFactory factory) : ApiTestBase(factory)
             .BeEquivalentTo(new { Id = parcel, Status = ReturnStatus.Refunding, Amount = new { Value = 19m } });
         (await db.Products.SingleAsync()).Stock.Quantity.Should().Be(4);
         (await orders.GetDiscountTotalAsync()).Should().Be(1m);
+
+        // The time that closing gives must survive the database.
+        var missing = await returns.RegisterAsync(order.Id, customer.Id, [(product.Id, 1)]);
+        db.ChangeTracker.Clear();
+        await returns.CloseAsync(order.Id, missing);
+        db.ChangeTracker.Clear();
+        (await orders.GetByIdAsync(order.Id))!.Returns.Single(r => r.Id == missing).ClosedAt.Should()
+            .BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1));
     }
 
     private async Task<ShopDbContext> CreateDatabaseAsync(string name, string migration)

@@ -142,11 +142,47 @@ public class ReturnTests
         var order = Shipped(paid: 20m, (20m, 1));
 
         order.WithdrawReturn(Register(order, (0, 1)).Id);
-        order.CloseReturn(Register(order, (0, 1)).Id);
+        order.CloseReturn(Register(order, (0, 1)).Id, Now);
         Arrive(order, (0, 1)).Amount!.Value.Should().Be(20m);
 
         order.Returns.Select(r => r.Status).Should().Equal(ReturnStatus.Withdrawn, ReturnStatus.Closed, ReturnStatus.Refunding);
         ExpectRefused(() => Register(order, (0, 1)), "Only 0 × Product 0 can still be returned.");
+    }
+
+    [Fact]
+    public void AReturnThatTheShopClosed_Should_LeaveTimeForAnotherOne()
+    {
+        // Two mugs were registered on the last day, and later only one was in the parcel.
+        var order = Shipped(paid: 40m, (20m, 2));
+        var parcel = Register(order, order.ReturnableUntil!.Value, (0, 2));
+        var closed = Now.AddDays(33);
+        ExpectRefused(() => Register(order, closed, (0, 1)), "The 30 days for returning this order are over.");
+
+        order.CloseReturn(parcel.Id, closed);
+
+        order.ReturnableUntil.Should().Be(closed.AddDays(14));
+        Register(order, closed.AddDays(14), (0, 1)).Status.Should().Be(ReturnStatus.Expected);
+        ExpectRefused(() => Register(order, closed.AddDays(14).AddTicks(1), (0, 1)), "The 30 days for returning this order are over.");
+    }
+
+    [Fact]
+    public void AReturnThatIsClosedEarly_Should_NotShortenTheTime()
+    {
+        var order = Shipped(paid: 20m, (20m, 1));
+
+        order.CloseReturn(Register(order, (0, 1)).Id, Now);
+
+        order.ReturnableUntil.Should().Be(order.ShippedAt!.Value.AddDays(30));
+    }
+
+    [Fact]
+    public void AWithdrawnReturn_Should_NotGiveMoreTime()
+    {
+        var order = Shipped(paid: 20m, (20m, 1));
+
+        order.WithdrawReturn(Register(order, (0, 1)).Id);
+
+        order.ReturnableUntil.Should().Be(order.ShippedAt!.Value.AddDays(30));
     }
 
     [Theory]
@@ -160,7 +196,7 @@ public class ReturnTests
         var steps = new Dictionary<string, Action>
         {
             ["withdraw"] = () => order.WithdrawReturn(parcel.Id),
-            ["close"] = () => order.CloseReturn(parcel.Id),
+            ["close"] = () => order.CloseReturn(parcel.Id, Now),
             ["receive"] = () => Receive(order, parcel)
         };
         steps[first]();
@@ -179,7 +215,7 @@ public class ReturnTests
 
         foreach (var step in new Action[]
                  {
-                     () => order.WithdrawReturn(id), () => order.CloseReturn(id),
+                     () => order.WithdrawReturn(id), () => order.CloseReturn(id, Now),
                      () => order.ReceiveReturn(id, new Dictionary<Guid, int>(), Now)
                  })
         {
@@ -257,7 +293,7 @@ public class ReturnTests
 
         var parcel = Register(order, (0, 1));
         order.WithdrawReturn(Register(order, (0, 1)).Id);
-        order.CloseReturn(Register(order, (0, 1)).Id);
+        order.CloseReturn(Register(order, (0, 1)).Id, Now);
         order.DomainEvents.Should().HaveCount(3).And.AllBeOfType<ReturnRegisteredEvent>();
         order.DomainEvents.OfType<ReturnRegisteredEvent>().First().ReturnId.Should().Be(parcel.Id).And.NotBeEmpty();
 

@@ -113,7 +113,15 @@ export function OrdersPage() {
           })}
         </ul>
       )}
-      <OrderChangeResult change={change} />
+      <OrderChangeResult change={change}>
+        {returnChange.isSuccess && (
+          // The key restarts the fade after another return.
+          <p key={`return ${returnChange.submittedAt}`} className="notice fades">
+            Your return for order {numberOf(returnChange.variables.orderId)} is{' '}
+            {returnChange.variables.type === 'register' ? 'registered' : 'withdrawn'}.
+          </p>
+        )}
+      </OrderChangeResult>
     </>
   )
 }
