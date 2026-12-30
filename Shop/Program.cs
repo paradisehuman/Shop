@@ -147,6 +147,7 @@ builder.Services.AddScoped<IAccountService, AccountService>()
     .AddScoped<IPaymentService, PaymentService>()
     .AddScoped<IPaymentRepository, PaymentRepository>()
     .AddScoped<IOrderService, OrderService>()
+    .AddScoped<IReturnService, ReturnService>()
     .AddScoped<IOrderRepository, OrderRepository>();
 
 var rabbitMq = builder.Configuration.GetSection("RabbitMqOptions").Get<RabbitMqOptions>()

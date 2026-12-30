@@ -114,9 +114,9 @@ public class CancellingTests
 
     /// <summary>
     /// Every purchase gives a discount for the next one. The steps are "buy", or the number of the order to cancel.
-    /// "pay" checks out and leaves the payment open, and "finish" pays it.
+    /// "pay" checks out and leaves the payment open, and "finish" pays it. With an "r", the order is shipped and returned instead.
     /// Whatever the order of the steps, a discount waits exactly if one purchase without a discount is left, and the money goes
-    /// back exactly for the cancelled orders.
+    /// back exactly for the cancelled orders. A returned order has a refund of its own.
     /// </summary>
     [Theory]
     [InlineData("buy 1", 0)]
@@ -136,6 +136,13 @@ public class CancellingTests
     [InlineData("buy buy pay 1 finish", 0)]
     [InlineData("buy buy pay 2 finish", 1)]
     [InlineData("buy pay 1 finish buy", 1)]
+    [InlineData("buy r1", 0)]
+    [InlineData("buy buy r1", 0)]
+    [InlineData("buy buy r2", 1)]
+    [InlineData("buy buy r1 r2", 0)]
+    [InlineData("buy buy 2 r1", 0)]
+    [InlineData("buy buy r1 buy", 1)]
+    [InlineData("buy pay r1 finish", 0)]
     public async Task Cancelling_Should_LeaveTheDiscountsThatWereEarned(string steps, int waiting)
     {
         var customer = await AddCustomerAsync();
@@ -163,11 +170,20 @@ public class CancellingTests
                 bought.Add(await _db.Orders.AsNoTracking().SingleAsync(o => o.Payment!.Id == id));
                 bought[^1].TotalPrice.Value.Should().Be(95m);
             }
+            else if (step[0] == 'r')
+            {
+                var order = bought[int.Parse(step[1..]) - 1].Id;
+                await _orders.ShipAsync(order);
+                var returns = new ReturnService(new OrderRepository(_db), new ProductRepository(_db), new DiscountRepository(_db));
+                var parcel = await returns.RegisterAsync(order, customer, [(lamp.Id, 1)]);
+                await returns.ReceiveAsync(order, parcel, new Dictionary<Guid, int>());
+            }
             else await _orders.CancelAsync(bought[int.Parse(step) - 1].Id, customer);
         }
 
         (await WaitingDiscountsAsync(customer)).Should().Be(waiting);
-        var left = await _db.Orders.Where(o => o.CancelledAt == null).ToListAsync();
+        _db.ChangeTracker.Clear();
+        var left = (await _orders.GetCustomerOrdersAsync(customer)).Where(o => o.CancelledAt == null && !o.IsReturned).ToList();
         left.Count(o => o.TotalPrice.Value == 100m).Should().Be(waiting);
         (await _orders.GetDiscountTotalAsync()).Should().Be(5m * left.Count(o => o.TotalPrice.Value == 95m));
         (await _orders.GetCustomerOrdersAsync(customer)).Should().OnlyContain(o =>

@@ -3,10 +3,12 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Shop.Application.Services;
 using Shop.Domain.Entities;
 using Shop.Domain.Enums;
 using Shop.Domain.ValueObjects;
 using Shop.Infrastructure.DataAccess;
+using Shop.Infrastructure.Repositories;
 
 namespace Shop.Tests.Api;
 
@@ -17,10 +19,7 @@ public class UpgradeTests(ShopApiFactory factory) : ApiTestBase(factory)
     [Fact]
     public async Task OrdersThatWereCancelledBefore_Should_GetTheirMoneyBack()
     {
-        var connection = new SqlConnectionStringBuilder(
-            Factory.Services.GetRequiredService<IConfiguration>()["ConnectionStrings:DefaultConnection"]) { InitialCatalog = "Upgrade" };
-        await using var db = new ShopDbContext(new DbContextOptionsBuilder<ShopDbContext>().UseSqlServer(connection.ConnectionString).Options);
-        await db.Database.MigrateAsync("20261229152714_AddPayments");
+        await using var db = await CreateDatabaseAsync("Upgrade", "20261229152714_AddPayments");
 
         var (cancelled, kept, notPaid) = (NewPayment(), NewPayment(), NewPayment());
         cancelled.Complete();
@@ -42,6 +41,48 @@ public class UpgradeTests(ShopApiFactory factory) : ApiTestBase(factory)
         after[cancelled.Id].NextTryOn.Should().Be(after[cancelled.Id].ReturningSince);
         after[kept.Id].Should().BeEquivalentTo(new { Status = PaymentStatus.Completed, NextTryOn = (DateTimeOffset?)null });
         after[notPaid.Id].Should().BeEquivalentTo(new { Status = PaymentStatus.NotPaid, NextTryOn = (DateTimeOffset?)null });
+    }
+
+    [Fact]
+    public async Task OrdersFromBefore_Should_BeReturnable()
+    {
+        await using var db = await CreateDatabaseAsync("UpgradeReturns", "20261229173017_RefundCancelledOrders");
+        var customer = db.Add(new Customer("Sara")).Entity;
+        var product = db.Add(new Product("picture", "Mug", "Description", new Price(20m), new Stock(5))).Entity;
+        await db.SaveChangesAsync();
+        var basket = new Basket(customer.Id);
+        basket.AddItem(product, 2).Reserve();
+        var payment = new Payment(customer.Id, basket.Id, new Price(38m), TestAddress.Home, DateTimeOffset.UtcNow);
+        payment.Complete();
+        var order = new Order(customer.Id, basket.Items, new Price(38m), TestAddress.Home, usedDiscount: true, payment);
+        order.Ship();
+        db.Add(order);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        await db.Database.MigrateAsync();
+
+        var orders = new OrderRepository(db);
+        (await orders.GetDiscountTotalAsync()).Should().Be(2m);
+        var returns = new ReturnService(orders, new ProductRepository(db), new DiscountRepository(db));
+        var parcel = await returns.RegisterAsync(order.Id, customer.Id, [(product.Id, 1)]);
+        db.ChangeTracker.Clear();
+        await returns.ReceiveAsync(order.Id, parcel, new Dictionary<Guid, int> { [product.Id] = 1 });
+        db.ChangeTracker.Clear();
+
+        (await orders.GetByIdAsync(order.Id))!.Returns.Should().ContainSingle().Which.Should()
+            .BeEquivalentTo(new { Id = parcel, Status = ReturnStatus.Refunding, Amount = new { Value = 19m } });
+        (await db.Products.SingleAsync()).Stock.Quantity.Should().Be(4);
+        (await orders.GetDiscountTotalAsync()).Should().Be(1m);
+    }
+
+    private async Task<ShopDbContext> CreateDatabaseAsync(string name, string migration)
+    {
+        var connection = new SqlConnectionStringBuilder(
+            Factory.Services.GetRequiredService<IConfiguration>()["ConnectionStrings:DefaultConnection"]) { InitialCatalog = name };
+        var db = new ShopDbContext(new DbContextOptionsBuilder<ShopDbContext>().UseSqlServer(connection.ConnectionString).Options);
+        await db.Database.MigrateAsync(migration);
+        return db;
     }
 
     private static Payment NewPayment() =>
