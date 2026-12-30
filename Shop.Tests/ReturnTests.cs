@@ -103,6 +103,7 @@ public class ReturnTests
     [Theory]
     [InlineData("2")]
     [InlineData("1 1")] // the same product twice
+    [InlineData("2147483647 2147483647")] // too much for an int
     public void MoreThanWasBought_Should_BeRefused(string quantities)
     {
         var order = Shipped(paid: 40m, (20m, 2));

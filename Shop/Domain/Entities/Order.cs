@@ -94,20 +94,20 @@ public class Order : IAggregateRoot, IHasDomainEvents
         var chosen = items.ToList();
         if (chosen.Count == 0 || chosen.Any(c => c.Quantity <= 0)) throw new BusinessRuleException("Choose at least one item to return.");
 
-        var returned = chosen.GroupBy(c => c.ProductId, c => c.Quantity).Select(c => ReturnItemOf(c.Key, c.Sum())).ToList();
+        var returned = chosen.GroupBy(c => c.ProductId, c => (long)c.Quantity).Select(c => ReturnItemOf(c.Key, c.Sum())).ToList();
         var orderReturn = new OrderReturn(Id, returned, now);
         Returns.Add(orderReturn);
         _domainEvents.Add(new ReturnRegisteredEvent(orderReturn.Id));
         return orderReturn;
     }
 
-    private ReturnItem ReturnItemOf(Guid productId, int quantity)
+    private ReturnItem ReturnItemOf(Guid productId, long quantity)
     {
         var item = Items.Find(i => i.ProductId == productId) ?? throw new BusinessRuleException("This product is not part of the order.");
         var left = item.Quantity - QuantityIn(Returns.Where(r => r.Counts), productId);
         if (quantity > left) throw new BusinessRuleException($"Only {left} × {item.ProductTitle} can still be returned.");
 
-        return new ReturnItem(item, quantity);
+        return new ReturnItem(item, (int)quantity);
     }
 
     /// <summary>By the customer, who keeps the items. They can be returned again.</summary>

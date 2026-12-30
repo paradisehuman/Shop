@@ -64,6 +64,27 @@ type Query {
       requireOneSlicingArgument: false
     )
     @cost(weight: "10")
+  "For the admin: the returns whose parcel has not arrived, the oldest first."
+  returnsToReceive(
+    "Returns the first _n_ elements from the list."
+    first: Int
+    "Returns the elements in the list that come after the specified cursor."
+    after: String
+    "Returns the last _n_ elements from the list."
+    last: Int
+    "Returns the elements in the list that come before the specified cursor."
+    before: String
+  ): ReturnsToReceiveConnection
+    @listSize(
+      assumedSize: 50
+      slicingArguments: ["first", "last"]
+      slicingArgumentDefaultValue: 10
+      sizedFields: ["edges", "nodes"]
+      requireOneSlicingArgument: false
+    )
+    @cost(weight: "10")
+  "Where customers send their returns."
+  returnAddress: String
   "The signed-in customer, or null."
   me: Account @cost(weight: "10")
   basket(id: UUID!): Basket
@@ -156,6 +177,10 @@ type Order {
   "Null for orders that cost nothing, and for those from before the shop took payments."
   payment: OrderPayment
   items: [OrderItem!]!
+  "The last moment to register a return. Null for an order that is not shipped."
+  returnableUntil: DateTime
+  "The oldest first."
+  returns: [OrderReturn!]!
 }
 
 type OrderItem {
@@ -168,6 +193,15 @@ type OrderItem {
 type OrderPayment {
   status: PaymentStatus!
   amount: Decimal!
+}
+
+type OrderReturn {
+  id: UUID!
+  createdAt: DateTime!
+  status: ReturnStatus!
+  "What the customer gets for it. Until it arrives, another return that arrives first can change it by a cent."
+  amount: Decimal!
+  items: [ReturnItem!]!
 }
 
 "A connection to a list of items."
@@ -238,6 +272,37 @@ type ProductsEdge {
   node: Product!
 }
 
+type ReturnItem {
+  productId: UUID!
+  productTitle: String!
+  quantity: Int!
+}
+
+"A connection to a list of items."
+type ReturnsToReceiveConnection {
+  "Information to aid in pagination."
+  pageInfo: PageInfo!
+  "A list of edges."
+  edges: [ReturnsToReceiveEdge!]
+  "A flattened list of the nodes."
+  nodes: [ReturnToReceive!]
+}
+
+"An edge in a connection."
+type ReturnsToReceiveEdge {
+  "A cursor for use in pagination."
+  cursor: String!
+  "The item at the end of the edge."
+  node: ReturnToReceive!
+}
+
+type ReturnToReceive {
+  id: UUID!
+  orderId: UUID!
+  createdAt: DateTime!
+  items: [ReturnItem!]!
+}
+
 enum BasketStatus {
   ACTIVE
   COMPLETED
@@ -250,6 +315,15 @@ enum PaymentStatus {
   COMPLETED
   RETURNING
   RETURNED
+}
+
+enum ReturnStatus {
+  EXPECTED
+  WITHDRAWN
+  CLOSED
+  ARRIVED
+  REFUNDING
+  REFUNDED
 }
 
 "The `DateTime` scalar type represents a date and time with time zone offset information."

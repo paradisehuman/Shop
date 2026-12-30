@@ -128,6 +128,11 @@ builder.Services.AddHttpClient<IPaymentProvider, PaymentProvider>((services, cli
     PaymentProvider.Configure(client, services.GetRequiredService<IOptions<PaymentOptions>>().Value));
 builder.Services.AddHostedService<PaymentBackgroundService>();
 
+builder.Services.AddOptions<ReturnOptions>()
+    .BindConfiguration("Returns")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.Address), "Returns needs an Address.")
+    .ValidateOnStart();
+
 builder.Services.AddScoped<IAccountService, AccountService>()
     .AddScoped<IAccountEmails, AccountEmails>()
     .AddScoped<IOrderEmails, OrderEmails>()
