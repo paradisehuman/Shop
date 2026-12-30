@@ -60,6 +60,8 @@ class FakeApi {
   down = false
   /** Refuses to read anything, like the API above its request limit. */
   tooManyRequests = false
+  /** Can't say where to send returns. */
+  noReturnAddress = false
 
   fetch = async (url: string, { method, body: json }: { method: string; body?: string }) => {
     if (this.down) throw new TypeError('Failed to fetch')
@@ -129,6 +131,7 @@ class FakeApi {
       const totalPrice = basket.quantity * unitPrice
       return { data: { openBasket: { id, totalPrice, items: items(basket.quantity, basket.isReserved, unitPrice) }, openPayment } }
     }
+    if (name === 'ReturnAddress' && this.noReturnAddress) return { errors: [{ message: 'Unexpected Execution Error' }], data: { returnAddress: null } }
     if (name === 'ReturnAddress') return { data: { returnAddress: 'Shop Returns, 1 Example Street, 12345 Example City' } }
     if (name === 'StockReminders') return { data: { stockReminders: this.reminders.includes(this.signedIn) ? [lamp.id] : [] } }
     const mine = this.orders.filter((order) => order.owner === this.signedIn)
@@ -1917,6 +1920,20 @@ test('a customer returns part of an order', async () => {
   expect(screen.getByRole('spinbutton', { name: 'Lamp, up to 1' })).toHaveAttribute('max', '1')
 })
 
+test('a customer can ask again for the address for a return', async () => {
+  addOrders(shipped({ returns: [parcel('EXPECTED')] }))
+  api.noReturnAddress = true
+  const user = open('/orders')
+  const alert = await screen.findByRole('alert')
+  expect(alert).toHaveTextContent("We can't show where to send it right now.")
+
+  api.noReturnAddress = false
+  await user.click(within(alert).getByRole('button', { name: 'Try again' }))
+
+  expect(await screen.findByText('Send it to: Shop Returns, 1 Example Street, 12345 Example City')).toBeVisible()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+})
+
 test('a double click registers one return', async () => {
   addOrders(shipped())
   const user = open('/orders')
@@ -2071,11 +2088,38 @@ test('the admin receives a return', async () => {
 
   await user.clear(sellable)
   await user.type(sellable, '0')
-  await user.click(within(first).getByRole('button', { name: 'It has arrived: return for order order-0' }))
+  const arrived = () => within(first).getByRole('button', { name: 'It has arrived: return for order order-0' })
+  await user.click(arrived())
+  const question = within(first).getByRole('group', { name: 'It has arrived: return for order order-0?' })
+  expect(question).toHaveTextContent("Has everything arrived? This can't be undone.")
+  await user.click(within(question).getByRole('button', { name: 'Not yet' }))
+  expect(arrived()).toHaveFocus()
+  expect(api.received).toEqual([])
+
+  await user.click(arrived())
+  await user.click(within(first).getByRole('button', { name: 'Yes, it has arrived' }))
 
   expect(await screen.findByText('No returns are on their way.')).toBeVisible()
   expect(screen.getByText('The return for order order-0 has arrived.')).toBeVisible()
   expect(api.received).toEqual([{ sellable: [{ productId: 'lamp', quantity: 0 }] }])
+})
+
+test('a return arrives only with numbers that are possible, and not by pressing Enter', async () => {
+  addOrders(shipped({ returns: [parcel('EXPECTED', 2)] }))
+  api.signedIn = admin.email
+  const user = open('/manage/returns')
+  const sellable = await screen.findByRole('spinbutton')
+  await user.clear(sellable)
+  await user.type(sellable, '1{Enter}')
+  expect(api.received).toEqual([])
+
+  await user.click(screen.getByRole('button', { name: /^It has arrived/ }))
+  await user.clear(sellable)
+  await user.type(sellable, '3')
+  await user.click(screen.getByRole('button', { name: 'Yes, it has arrived' }))
+
+  expect(api.received).toEqual([])
+  expect(api.orders[0].returns[0].status).toBe('EXPECTED')
 })
 
 test('a return that was withdrawn a moment ago leaves the list with an explanation', async () => {
@@ -2086,6 +2130,7 @@ test('a return that was withdrawn a moment ago leaves the list with an explanati
   api.orders[0].returns[0].status = 'WITHDRAWN'
   api.failNext = { status: 400, detail: 'This return is no longer expected.' }
   await user.click(button)
+  await user.click(screen.getByRole('button', { name: 'Yes, it has arrived' }))
 
   expect(await screen.findByRole('alert')).toHaveTextContent('This return is no longer expected.')
   expect(await screen.findByText('No returns are on their way.')).toBeVisible()

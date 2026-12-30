@@ -28,18 +28,27 @@ type AskFirstProps = {
   label: string
   question: string
   yes: string
+  no?: string
+  /** For the main thing to do, which stands out. */
+  isMain?: boolean
   isPending: boolean
   onYes: () => void
 }
 
 /** A button that asks before it does something. */
-export function AskFirst({ action, label, question, yes, isPending, onYes }: AskFirstProps) {
+export function AskFirst({ action, label, question, yes, no = 'Keep it', isMain, isPending, onYes }: AskFirstProps) {
   /** Null until the first click, so that the button takes the focus only when it comes back. */
   const [asking, setAsking] = useState<boolean | null>(null)
 
   if (!asking) {
     return (
-      <button type="button" className="secondary" aria-label={label} autoFocus={asking === false} onClick={() => setAsking(true)}>
+      <button
+        type="button"
+        className={isMain ? undefined : 'secondary'}
+        aria-label={label}
+        autoFocus={asking === false}
+        onClick={() => setAsking(true)}
+      >
         {action}
       </button>
     )
@@ -48,7 +57,7 @@ export function AskFirst({ action, label, question, yes, isPending, onYes }: Ask
     <div className="question" role="group" aria-label={`${label}?`}>
       <p>{question}</p>
       <button type="button" className="secondary" autoFocus onClick={() => setAsking(false)}>
-        Keep it
+        {no}
       </button>
       <button type="button" disabled={isPending} onClick={onYes}>
         {yes}

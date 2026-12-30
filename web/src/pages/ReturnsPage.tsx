@@ -1,4 +1,4 @@
-import type { FormEvent } from 'react'
+import { useRef } from 'react'
 import { dateTime } from '../dates'
 import { AskFirst, numberOf } from '../orders'
 import { useChangeReturn, useReturnsToReceive } from '../shop'
@@ -54,9 +54,11 @@ type Props = {
 function ReturnToReceive({ parcel: { id, orderId, createdAt, items }, change }: Props) {
   const number = numberOf(orderId)
 
-  function receive(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const sellable = new FormData(event.currentTarget)
+  const form = useRef<HTMLFormElement>(null)
+
+  function receive() {
+    if (!form.current?.reportValidity()) return
+    const sellable = new FormData(form.current)
     change.mutate({
       type: 'arrive',
       orderId,
@@ -75,7 +77,8 @@ function ReturnToReceive({ parcel: { id, orderId, createdAt, items }, change }: 
           {dateTime(createdAt)}
         </time>
       </div>
-      <form className="return-items" onSubmit={receive}>
+      {/* The Enter key must not skip the question. */}
+      <form ref={form} className="return-items" onSubmit={(event) => event.preventDefault()}>
         {items.map(({ productId, productTitle, quantity }) => (
           <label key={productId}>
             {quantity} × {productTitle}, can be sold again:
@@ -83,9 +86,16 @@ function ReturnToReceive({ parcel: { id, orderId, createdAt, items }, change }: 
           </label>
         ))}
         <p className="muted">These go back into stock. The customer gets the money for the whole return either way.</p>
-        <button disabled={change.isPending} aria-label={`It has arrived: return for order ${number}`}>
-          It has arrived
-        </button>
+        <AskFirst
+          isMain
+          action="It has arrived"
+          label={`It has arrived: return for order ${number}`}
+          question="Has everything arrived? This can't be undone. If something is missing, close the return instead."
+          yes="Yes, it has arrived"
+          no="Not yet"
+          isPending={change.isPending}
+          onYes={receive}
+        />
       </form>
       <AskFirst
         action="Close return"

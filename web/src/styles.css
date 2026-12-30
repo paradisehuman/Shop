@@ -668,8 +668,17 @@ address {
   grid-column: 1;
 }
 
-.return button {
+.return .question,
+.return .notice {
+  grid-column: 1 / -1;
+}
+
+.return > button {
   grid-area: 1 / 2 / span 2;
+}
+
+/* Has no border, so its text lines up with the edge. */
+.return > .quiet {
   margin: -0.25rem -0.625rem 0 0;
 }
 
