@@ -6,7 +6,10 @@ using Shop.Infrastructure.Options;
 
 namespace Shop.Infrastructure.Payments;
 
-/// <summary>Ends payments whose time is over, and sends money back that belongs to no order or to a cancelled one.</summary>
+/// <summary>
+/// Ends payments whose time is over, and sends money back that belongs to no order, to a cancelled one, or to items that were
+/// returned.
+/// </summary>
 public class PaymentBackgroundService(
     IServiceScopeFactory scopeFactory,
     IOptions<PaymentOptions> options,
@@ -20,10 +23,12 @@ public class PaymentBackgroundService(
             while (true)
             {
                 var succeeded =
-                    await ForEachAsync("Ending", (payments, now) => payments.GetOverdueIdsAsync(now),
+                    await ForEachAsync("Ending payment", (payments, now) => payments.GetOverdueIdsAsync(now),
                         (service, id) => service.SettleOverdueAsync(id), stoppingToken) &&
-                    await ForEachAsync("Returning the money of", (payments, now) => payments.GetIdsToReturnAsync(now),
-                        (service, id) => service.ReturnMoneyAsync(id), stoppingToken);
+                    await ForEachAsync("Returning the money of payment", (payments, now) => payments.GetIdsToReturnAsync(now),
+                        (service, id) => service.ReturnMoneyAsync(id), stoppingToken) &&
+                    await ForEachAsync("Refunding return", (payments, now) => payments.GetReturnIdsToRefundAsync(now),
+                        (service, id) => service.RefundReturnAsync(id), stoppingToken);
                 await Task.Delay(succeeded ? options.Value.CheckInterval : options.Value.RetryInterval, stoppingToken);
             }
         }
@@ -65,7 +70,7 @@ public class PaymentBackgroundService(
             }
             catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
             {
-                logger.LogWarning(exception, "{What} payment {Id} failed and will be retried", what, id);
+                logger.LogWarning(exception, "{What} {Id} failed and will be retried", what, id);
             }
         }
 

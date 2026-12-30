@@ -23,6 +23,7 @@ public class PaymentBackgroundServiceTests : IAsyncLifetime
     private readonly PaymentBackgroundService _job;
     private readonly List<Payment> _overdue = [NewPayment(minutesOver: 3), NewPayment(minutesOver: 2)];
     private readonly List<Payment> _returning = [NewPayment(minutesOver: 1), NewPayment(minutesOver: 1)];
+    private readonly List<Order> _returned = [ReturnRefundTests.NewShippedOrder(), ReturnRefundTests.NewShippedOrder()];
 
     public PaymentBackgroundServiceTests()
     {
@@ -46,23 +47,36 @@ public class PaymentBackgroundServiceTests : IAsyncLifetime
             _provider.Set(payment.Id, new ProviderPayment(ProviderPaymentState.Paid, 95m));
         }
 
+        foreach (var order in _returned)
+        {
+            ReturnRefundTests.NewArrivedReturn(order);
+            _provider.Set(order.Payment!.Id, new ProviderPayment(ProviderPaymentState.Paid, 38m));
+        }
+
         db.AddRange(_overdue.Concat(_returning));
+        db.AddRange(_returned);
         return db.SaveChangesAsync();
     });
 
     [Theory]
     [InlineData("overdue")]
     [InlineData("returning")]
+    [InlineData("return")]
     public async Task OneBrokenPayment_Should_NotHoldUpTheOthers(string kind)
     {
-        var broken = (kind == "overdue" ? _overdue : _returning)[0];
+        var broken = kind switch { "overdue" => _overdue[0], "returning" => _returning[0], _ => _returned[0].Payment! };
         _provider.Broken = broken.Id;
 
         await _job.StartAsync(CancellationToken.None);
 
         await WaitUntilAsync(async () => await StatusOfAsync(_overdue[1]) == PaymentStatus.NotPaid &&
-                                         await StatusOfAsync(_returning[1]) == PaymentStatus.Returned);
-        (await StatusOfAsync(broken)).Should().Be(kind == "overdue" ? PaymentStatus.Open : PaymentStatus.Returning);
+                                         await StatusOfAsync(_returning[1]) == PaymentStatus.Returned &&
+                                         await StatusOfAsync(_returned[1]) == ReturnStatus.Refunded);
+        (await StatusOfAsync(broken)).Should().Be(kind switch
+        {
+            "overdue" => PaymentStatus.Open, "returning" => PaymentStatus.Returning, _ => PaymentStatus.Completed
+        });
+        (await StatusOfAsync(_returned[0])).Should().Be(kind == "return" ? ReturnStatus.Refunding : ReturnStatus.Refunded);
     }
 
     [Fact]
@@ -82,6 +96,9 @@ public class PaymentBackgroundServiceTests : IAsyncLifetime
 
     private Task<PaymentStatus> StatusOfAsync(Payment payment) =>
         InDatabaseAsync(db => db.Payments.Where(p => p.Id == payment.Id).Select(p => p.Status).SingleAsync());
+
+    private Task<ReturnStatus> StatusOfAsync(Order order) =>
+        InDatabaseAsync(db => db.OrderReturns.Where(r => r.OrderId == order.Id).Select(r => r.Status).SingleAsync());
 
     private async Task<T> InDatabaseAsync<T>(Func<ShopDbContext, Task<T>> use)
     {

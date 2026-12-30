@@ -91,6 +91,27 @@ public class PaymentService(
         await paymentRepository.TrySaveAsync(payment);
     }
 
+    public async Task RefundReturnAsync(Guid returnId)
+    {
+        if (await paymentRepository.FindReturnAsync(returnId) is not var (orderReturn, payment)) return;
+        if (orderReturn.Status != ReturnStatus.Refunding || orderReturn.NextTryOn > DateTimeOffset.UtcNow) return;
+
+        try
+        {
+            await provider.RefundPartAsync(payment.Id, orderReturn.Id, orderReturn.Amount!.Value);
+        }
+        catch
+        {
+            orderReturn.TryRefundLater(DateTimeOffset.UtcNow);
+            await paymentRepository.TrySaveAsync(payment);
+            throw;
+        }
+
+        // If this is not saved, the provider is asked once more, and knows the refund by its ID.
+        orderReturn.ConfirmRefunded();
+        await paymentRepository.TrySaveAsync(payment);
+    }
+
     /// <summary>
     /// Asks the provider how the payment ended, and saves what follows from that at once. If another request was faster,
     /// it starts again with what that one has left.

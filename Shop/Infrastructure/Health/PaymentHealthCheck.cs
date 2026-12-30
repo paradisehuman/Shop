@@ -22,10 +22,11 @@ public class PaymentHealthCheck(ShopDbContext dbContext, IPaymentProvider provid
             (p.Status == PaymentStatus.Returning && p.ReturningSince < limit) ||
             (p.Status == PaymentStatus.Open && p.EndsAt < limit) ||
             (p.Status == PaymentStatus.NotPaid && p.NextTryOn < limit), cancellationToken);
+        late += await dbContext.OrderReturns.CountAsync(r => r.Status == ReturnStatus.Refunding && r.ArrivedAt < limit, cancellationToken);
         if (late > 0)
         {
             return HealthCheckResult.Degraded(
-                $"{late} payments have waited for more than five minutes for their end, or for their money to go back. Does the payment provider know them?");
+                $"{late} payments or returns have waited for more than five minutes for their end, or for their money to go back. Does the payment provider know them?");
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

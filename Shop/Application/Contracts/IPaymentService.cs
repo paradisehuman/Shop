@@ -36,4 +36,7 @@ public interface IPaymentService
 
     /// <summary>Sends the money back. If that fails, it is tried again later, and the exception is for the log.</summary>
     Task ReturnMoneyAsync(Guid id);
+
+    /// <summary>The same for items that came back: gives the part of the payment back that was paid for them.</summary>
+    Task RefundReturnAsync(Guid returnId);
 }
