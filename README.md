@@ -77,7 +77,7 @@ flowchart LR
 
     subgraph API["Shop API (ASP.NET Core, .NET 11)"]
         GraphQL["GraphQL queries"] --> Services
-        Controllers --> Services["Application services<br/>Account, Basket, Checkout,<br/>Payment, Product, Discount"]
+        Controllers --> Services["Application services<br/>Account, Basket, Checkout,<br/>Payment, Purchase, Order,<br/>Product, Discount, Stock reminder"]
         Services --> Domain["Domain<br/>Aggregates, value objects,<br/>domain events"]
         Services --> Repositories["Repositories<br/>EF Core"]
         Outbox["Outbox<br/>background service"]
@@ -264,7 +264,7 @@ All fields except `products`, `product` and `me` need a sign-in, and give an err
 
 ## UI
 
-The UI in `web` has screens for products, the basket, checkout, returning from the payment page, orders, signing in and choosing a new password. Visitors can look at the products. When they add one to the basket, they sign in or register first, and the product is then added. It is built with React, TypeScript, Vite and TanStack Query. It reads through GraphQL and makes changes through REST.
+The UI in `web` has screens for products, the basket, checkout, returning from the payment page, orders, signing in, confirming an email and choosing a new password. The admin also has one for managing products and one for the orders to ship. Visitors can look at the products. When they add one to the basket, they sign in or register first, and the product is then added. It is built with React, TypeScript, Vite and TanStack Query. It reads through GraphQL and makes changes through REST.
 
 To work on it, install [Node.js 26](https://nodejs.org), keep the Docker Compose stack running for the API, and stop its `web` container to free port 3000:
 
