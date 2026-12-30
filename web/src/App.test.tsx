@@ -1728,3 +1728,65 @@ test('only paid orders that still count say so', async () => {
   const orders = await screen.findAllByRole('listitem') // the newest first
   expect(orders.map((order) => within(order).queryByText('Paid') !== null)).toEqual([true, true, false, false])
 })
+
+/** How often the list of orders was read. */
+const ordersRead = () => vi.mocked(fetch).mock.calls.filter(([, request]) => String(request?.body).includes('query Orders ')).length
+
+test('a refund shows on the orders page by itself, and then the page stops asking', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const refund = { status: 'RETURNING', amount: 95 }
+    addOrders({ payment: refund, cancelledAt: '2026-12-24T12:00:00Z' })
+    open('/orders')
+    expect(await screen.findByText('Refund on its way')).toBeVisible()
+
+    // The list stays while the shop doesn't answer.
+    api.down = true
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(await screen.findByRole('alert')).toBeVisible()
+    expect(screen.getByText('Refund on its way')).toBeVisible()
+
+    api.down = false
+    refund.status = 'RETURNED'
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(await screen.findByText('Refunded $95.00')).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    const before = ordersRead()
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(ordersRead()).toBe(before)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('money of a payment without an order also shows by itself when it is back', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const payment = addPayment({ status: 'RETURNING', atProvider: 'paid' })
+    open('/orders')
+    expect(await screen.findByText(/Your \$100.00 is on its way back/)).toBeVisible()
+
+    payment.status = 'RETURNED'
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(await screen.findByText(/Your \$100.00 was returned/)).toBeVisible()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('the checkout does not keep asking for a refund', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    addOrders({ payment: { status: 'RETURNING', amount: 95 }, cancelledAt: '2026-12-24T12:00:00Z' })
+    fillBasket(1)
+    open('/checkout')
+    await screen.findByLabelText('Name')
+    const before = ordersRead()
+    expect(before).toBeGreaterThan(0)
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(ordersRead()).toBe(before)
+  } finally {
+    vi.useRealTimers()
+  }
+})

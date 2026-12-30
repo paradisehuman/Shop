@@ -11,7 +11,7 @@ const paymentLabel = ({ status, amount }: { status: string; amount: number }) =>
   status === 'COMPLETED' ? 'Paid' : status === 'RETURNED' ? `Refunded ${money(amount)}` : 'Refund on its way'
 
 export function OrdersPage() {
-  const { data: orders, error, refetch } = useOrders()
+  const { data: orders, error, refetch } = useOrders({ followRefunds: true })
   const { data: discount } = useDiscount()
   const { data: returned } = useReturnedPayments()
   const change = useChangeOrder()
@@ -30,10 +30,10 @@ export function OrdersPage() {
       {returned?.map((payment) => (
         <ReturnedMoney key={payment.id} payment={payment} />
       ))}
-      {error ? (
-        <LoadError error={error} onRetry={refetch} />
-      ) : !orders ? (
-        <Loading />
+      {/* The orders stay below it: the page also asks by itself, while somebody reads them. */}
+      {error && <LoadError error={error} onRetry={refetch} />}
+      {!orders ? (
+        !error && <Loading />
       ) : orders.length === 0 ? (
         <div className="empty">
           <p>You have not ordered anything yet.</p>
