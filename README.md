@@ -1,6 +1,6 @@
 # Shop
 
-[![CI](https://github.com/paradisehuman/shop/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/paradisehuman/shop/actions/workflows/ci.yml)
+[![CI](https://github.com/paradisehuman/dotnet-ddd-shop/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/paradisehuman/dotnet-ddd-shop/actions/workflows/ci.yml)
 ![.NET 11](https://img.shields.io/badge/.NET-11-512BD4)
 
 Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design, with a small React UI on top. It covers the path from product to purchase:
