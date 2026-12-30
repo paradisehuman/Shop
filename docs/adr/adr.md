@@ -104,7 +104,7 @@ This project implements an e-commerce system that handles product management, ba
 - **Key Patterns**: Repository Pattern, Domain Event Pattern
 
 #### 4.4. Order Module
-- **Responsibilities**: Process orders, create order records from baskets, and handle stock updates, and take items back.
+- **Responsibilities**: Process orders, create order records from baskets, handle stock updates, and take items back.
 - **Key Entities**: `Order`, `OrderReturn`
 - **Key Patterns**: Repository Pattern, Domain Event Pattern
 

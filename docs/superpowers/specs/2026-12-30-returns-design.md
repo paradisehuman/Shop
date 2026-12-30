@@ -30,9 +30,9 @@ Return: 1 × Mug, $19.00 back when it arrives   [Withdraw]
 ### For the admin
 
 - A new page lists the expected returns, the oldest first, with the order number and the items. It shows no address, because nothing has to be sent. **(my call)**
-- **Arrived:** the admin says how many of each item can be sold again. All of them is the default. Only those go back into stock. The customer gets the money for all of them.
+- **Arrived:** the admin says how many of each item can be sold again. All of them is the default. Only those go back into stock. The customer gets the money for all of them. The page asks first, because this can't be undone.
 - **Close:** for a parcel that never comes. No money moves.
-- A return arrives as a whole. If something is missing, the admin closes it, and the customer registers what was really sent. **(my call)** Closing gives at least 14 more days for that, because the 30 days can be over by then. **(added after the review, and not approved yet)**
+- A return arrives as a whole. If something is missing, the admin closes it, and the customer registers what was really sent. **(my call)** Closing gives at least 14 more days for that, because the 30 days can be over by then. **(added after the review, and approved)**
 
 ## Rules
 
