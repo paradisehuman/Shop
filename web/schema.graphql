@@ -199,7 +199,7 @@ type OrderReturn {
   id: UUID!
   createdAt: DateTime!
   status: ReturnStatus!
-  "What the customer gets for it. Until it arrives, another return that arrives first can change it by a cent."
+  "What was paid for its items. The customer gets it back, but no money moves if the order has no payment. Until it arrives, another return that arrives first can change it by a cent."
   amount: Decimal!
   items: [ReturnItem!]!
 }

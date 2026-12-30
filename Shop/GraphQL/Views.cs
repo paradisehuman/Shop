@@ -81,7 +81,7 @@ public record OrderReturnView(
     Guid Id,
     DateTimeOffset CreatedAt,
     ReturnStatus Status,
-    [property: GraphQLDescription("What the customer gets for it. Until it arrives, another return that arrives first can change it by a cent.")]
+    [property: GraphQLDescription("What was paid for its items. The customer gets it back, but no money moves if the order has no payment. Until it arrives, another return that arrives first can change it by a cent.")]
     decimal Amount,
     IReadOnlyList<ReturnItemView> Items);
 

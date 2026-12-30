@@ -3,6 +3,7 @@ import { dateTime } from './dates'
 import { money } from './money'
 import { AskFirst, numberOf } from './orders'
 import { type useChangeReturn, type useOrders, useReturnAddress } from './shop'
+import { LoadError } from './ui'
 
 type Order = NonNullable<ReturnType<typeof useOrders>['data']>[number]
 type OrderReturn = Order['returns'][number]
@@ -78,8 +79,9 @@ function statusLabel({ status, amount }: OrderReturn) {
 }
 
 function SendTo() {
-  const { data: address } = useReturnAddress()
-  return address && <p className="muted">Send it to: {address}</p>
+  const { data: address, error, refetch } = useReturnAddress()
+  if (address) return <p className="muted">Send it to: {address}</p>
+  return error && <LoadError error={new Error("We can't show where to send it right now.")} onRetry={refetch} />
 }
 
 /** The way to return items, while there is time and something left. */
