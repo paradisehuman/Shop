@@ -3,8 +3,9 @@ import { dateTime } from '../dates'
 import { money } from '../money'
 import { ReturnedMoney } from '../OpenPayment'
 import { CancelOrder, numberOf, OrderChangeResult } from '../orders'
-import { useChangeOrder, useDiscount, useOrders, useReturnedPayments } from '../shop'
-import { LoadError, Loading } from '../ui'
+import { OrderReturns, ReturnItems } from '../returns'
+import { useChangeOrder, useChangeReturn, useDiscount, useOrders, useReturnedPayments } from '../shop'
+import { ChangeError, LoadError, Loading } from '../ui'
 
 /** The payment of an order is made, or its money goes back because the order was cancelled. */
 const paymentLabel = ({ status, amount }: { status: string; amount: number }) =>
@@ -15,6 +16,7 @@ export function OrdersPage() {
   const { data: discount } = useDiscount()
   const { data: returned } = useReturnedPayments()
   const change = useChangeOrder()
+  const returnChange = useChangeReturn()
   // The newest order is the one just bought. The message goes when it is cancelled.
   const purchased = useLocation().state?.purchased && !orders?.[0]?.cancelledAt
 
@@ -103,6 +105,9 @@ export function OrdersPage() {
                     change={change}
                   />
                 )}
+                <OrderReturns order={order} change={returnChange} />
+                <ReturnItems order={order} change={returnChange} />
+                {returnChange.variables?.orderId === order.id && <ChangeError error={returnChange.error} />}
               </li>
             )
           })}

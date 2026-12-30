@@ -169,6 +169,44 @@ const OrdersQuery = graphql(`
         unitPrice
         quantity
       }
+      returnableUntil
+      returns {
+        id
+        status
+        amount
+        items {
+          productId
+          productTitle
+          quantity
+        }
+      }
+    }
+  }
+`)
+
+const ReturnAddressQuery = graphql(`
+  query ReturnAddress {
+    returnAddress
+  }
+`)
+
+const ReturnsToReceiveQuery = graphql(`
+  query ReturnsToReceive($after: String) {
+    returnsToReceive(first: 24, after: $after) {
+      nodes {
+        id
+        orderId
+        createdAt
+        items {
+          productId
+          productTitle
+          quantity
+        }
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
     }
   }
 `)
@@ -306,7 +344,11 @@ export const useOrders = ({ followRefunds = false } = {}) =>
   useMine(
     'orders',
     async () => (await query(OrdersQuery, {})).orders ?? [],
-    (orders) => followRefunds && orders.some(({ payment }) => payment && isReturning(payment)),
+    (orders) =>
+      followRefunds &&
+      orders.some(
+        ({ payment, returns }) => (payment && isReturning(payment)) || returns.some(({ status }) => status === 'REFUNDING'),
+      ),
   )
 
 const isReturning = ({ status }: { status: string }) => status === 'RETURNING'
@@ -345,6 +387,26 @@ export function useOrdersToShip() {
     enabled: !!me?.isAdmin,
   })
 }
+
+/** The parcels that customers send back, for all customers. Only the admin can read it. */
+export function useReturnsToReceive() {
+  const { data: me } = useMe()
+  return useInfiniteQuery({
+    queryKey: ['returnsToReceive', me?.email],
+    queryFn: async ({ pageParam }) => {
+      const { returnsToReceive } = await query(ReturnsToReceiveQuery, { after: pageParam })
+      const next = returnsToReceive?.pageInfo.hasNextPage ? returnsToReceive.pageInfo.endCursor : null
+      return { returns: returnsToReceive?.nodes ?? [], next }
+    },
+    initialPageParam: null as string | null | undefined,
+    getNextPageParam: (page) => page.next,
+    enabled: !!me?.isAdmin,
+  })
+}
+
+/** Where customers send their returns. */
+export const useReturnAddress = () =>
+  useQuery({ queryKey: ['returnAddress'], queryFn: async () => (await query(ReturnAddressQuery, {})).returnAddress ?? null })
 
 /** The total of all discounts so far. Only the admin can read it. */
 export const useDiscountTotal = () =>
@@ -460,6 +522,28 @@ export const useStopPaying = () =>
 export const useChangeOrder = () =>
   useChange(async ({ id, type }: { id: string; type: 'ship' | 'cancel' }) => {
     await change('POST', `/api/Order/${id}/${type}`)
+  })
+
+export type ReturnChange =
+  | { type: 'register'; orderId: string; items: { productId: string; quantity: number }[] }
+  | { type: 'withdraw' | 'close'; orderId: string; id: string }
+  /** The parcel is here. Only what can be sold again goes back into stock. */
+  | { type: 'arrive'; orderId: string; id: string; sellable: { productId: string; quantity: number }[] }
+
+/** Only the admin can close and receive returns. As one hook, it has one result to show at a time. */
+export const useChangeReturn = () =>
+  useChange(async (input: ReturnChange) => {
+    const path = `/api/Order/${input.orderId}/returns`
+    switch (input.type) {
+      case 'register':
+        await change('POST', path, { items: input.items })
+        break
+      case 'arrive':
+        await change('POST', `${path}/${input.id}/arrive`, { sellable: input.sellable })
+        break
+      default:
+        await change('POST', `${path}/${input.id}/${input.type}`)
+    }
   })
 
 export const useAddSampleProducts = () =>

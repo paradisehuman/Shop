@@ -9,25 +9,49 @@ type OrderChange = ReturnType<typeof useChangeOrder>
 
 /** Asks before it cancels, because there is no way back. */
 export function CancelOrder({ id, note, change }: { id: string; note?: string; change: OrderChange }) {
+  return (
+    <AskFirst
+      action="Cancel order"
+      label={`Cancel order ${numberOf(id)}`}
+      question={`Cancel this order? This can't be undone. ${note ?? ''}`}
+      yes="Yes, cancel it"
+      isPending={change.isPending}
+      onYes={() => change.mutate({ id, type: 'cancel' })}
+    />
+  )
+}
+
+type AskFirstProps = {
+  /** The text of the button. */
+  action: string
+  /** Its name for screen readers, which also says what it is about. */
+  label: string
+  question: string
+  yes: string
+  isPending: boolean
+  onYes: () => void
+}
+
+/** A button that asks before it does something. */
+export function AskFirst({ action, label, question, yes, isPending, onYes }: AskFirstProps) {
   /** Null until the first click, so that the button takes the focus only when it comes back. */
   const [asking, setAsking] = useState<boolean | null>(null)
-  const label = `Cancel order ${numberOf(id)}`
 
   if (!asking) {
     return (
       <button type="button" className="secondary" aria-label={label} autoFocus={asking === false} onClick={() => setAsking(true)}>
-        Cancel order
+        {action}
       </button>
     )
   }
   return (
     <div className="question" role="group" aria-label={`${label}?`}>
-      <p>Cancel this order? This can't be undone. {note}</p>
+      <p>{question}</p>
       <button type="button" className="secondary" autoFocus onClick={() => setAsking(false)}>
         Keep it
       </button>
-      <button type="button" disabled={change.isPending} onClick={() => change.mutate({ id, type: 'cancel' })}>
-        Yes, cancel it
+      <button type="button" disabled={isPending} onClick={onYes}>
+        {yes}
       </button>
     </div>
   )

@@ -35,7 +35,11 @@ class FakeApi {
     cancelledAt: string | null
     usedDiscount: boolean
     payment: { status: string; amount: number } | null
+    returnableUntil: string | null
+    returns: { id: string; quantity: number; status: string }[]
   }[] = []
+  /** What the admin said about each parcel that has arrived. */
+  received: object[] = []
   payments: {
     id: string
     url: string
@@ -89,7 +93,7 @@ class FakeApi {
     if (!this.signedIn) {
       return { errors: [{ message: 'Please sign in first.', extensions: { code: 'NOT_SIGNED_IN' } }], data: {} }
     }
-    if (['AllProducts', 'DiscountTotal', 'OrdersToShip'].includes(name)) {
+    if (['AllProducts', 'DiscountTotal', 'OrdersToShip', 'ReturnsToReceive'].includes(name)) {
       if (this.signedIn !== admin.email) {
         return { errors: [{ message: 'Only an admin can do this.', extensions: { code: 'NOT_ALLOWED' } }], data: {} }
       }
@@ -97,6 +101,12 @@ class FakeApi {
       if (name === 'OrdersToShip') {
         const nodes = this.orders.filter((order) => !order.shippedAt && !order.cancelledAt).map((order) => ({ ...order, items: items(order.quantity) }))
         return { data: { ordersToShip: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } }
+      }
+      if (name === 'ReturnsToReceive') {
+        const nodes = this.orders.flatMap((order) =>
+          this.returnsOf(order).filter(({ status }) => status === 'EXPECTED').map((parcel) => ({ ...parcel, orderId: order.id })),
+        )
+        return { data: { returnsToReceive: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } }
       }
       return { data: { allProducts: { nodes: this.products, pageInfo: { hasNextPage: false, endCursor: null } } } }
     }
@@ -119,13 +129,24 @@ class FakeApi {
       const totalPrice = basket.quantity * unitPrice
       return { data: { openBasket: { id, totalPrice, items: items(basket.quantity, basket.isReserved, unitPrice) }, openPayment } }
     }
+    if (name === 'ReturnAddress') return { data: { returnAddress: 'Shop Returns, 1 Example Street, 12345 Example City' } }
     if (name === 'StockReminders') return { data: { stockReminders: this.reminders.includes(this.signedIn) ? [lamp.id] : [] } }
     const mine = this.orders.filter((order) => order.owner === this.signedIn)
     if (name === 'ActiveDiscount') {
       return { data: { activeDiscount: this.hasDiscount(this.signedIn) ? { title: '5% off next purchase', value: 0.05 } : null } }
     }
     // The newest first, like the API.
-    return { data: { orders: mine.reverse().map((order) => ({ ...order, items: items(order.quantity) })) } }
+    return { data: { orders: mine.reverse().map((order) => ({ ...order, items: items(order.quantity), returns: this.returnsOf(order) })) } }
+  }
+
+  private returnsOf(order: FakeApi['orders'][number]) {
+    return order.returns.map(({ id, quantity, status }) => ({
+      id,
+      status,
+      createdAt: '2026-12-26T12:00:00Z',
+      amount: (order.totalPrice * quantity) / order.quantity,
+      items: [{ productId: lamp.id, productTitle: lamp.title, quantity }],
+    }))
   }
 
   /** Every purchase gives one, and cancelling one that used none takes it back. */
@@ -153,6 +174,8 @@ class FakeApi {
       if (step === 'cancel' && order.payment) order.payment.status = 'RETURNING'
       return new Response()
     }
+    const [, returnedId, parcelId, action2] = /^POST .*api\/Order\/([^/]+)\/returns(?:\/(.+)\/(withdraw|close|arrive))?$/.exec(request) ?? []
+    if (returnedId) return this.changeReturn(this.orders.find((order) => order.id === returnedId)!, parcelId, action2, body)
     if (/api\/Product\/lamp\/reminder$/.test(request)) return this.changeReminder(request.startsWith('PUT'))
     const [, id, action] = /api\/Product\/(\w+)(.*)$/.exec(request) ?? []
     if (id) return this.changeProduct(this.products.find((product) => product.id === id)!, action, body)
@@ -255,7 +278,23 @@ class FakeApi {
     this.baskets[basketId].status = 'COMPLETED'
     const n = this.orders.length
     const createdAt = `2026-12-${20 + n}T12:00:00Z`
-    this.orders.push({ id: `order-${n}`, owner, quantity, createdAt, totalPrice, address, shippedAt: null, cancelledAt: null, usedDiscount, payment })
+    this.orders.push({ id: `order-${n}`, owner, quantity, createdAt, totalPrice, address, shippedAt: null, cancelledAt: null, usedDiscount, payment, returnableUntil: null, returns: [] })
+  }
+
+  private changeReturn(order: FakeApi['orders'][number], id: string | undefined, step: string, body: object) {
+    const isAllowed = this.signedIn === (step === 'close' || step === 'arrive' ? admin.email : order.owner)
+    if (!isAllowed) return new Response(null, { status: 403 })
+    if (!id) {
+      const quantity = (body as { items: { quantity: number }[] }).items[0]?.quantity ?? 0
+      if (quantity === 0) return Response.json({ detail: 'Choose at least one item to return.' }, { status: 400 })
+      const newId = `return-${order.returns.length}`
+      order.returns.push({ id: newId, quantity, status: 'EXPECTED' })
+      return Response.json({ id: newId })
+    }
+    if (step === 'arrive') this.received.push(body)
+    const parcel = order.returns.find((parcel) => parcel.id === id)!
+    parcel.status = { withdraw: 'WITHDRAWN', close: 'CLOSED', arrive: order.payment ? 'REFUNDING' : 'ARRIVED' }[step]!
+    return new Response()
   }
 
   private changeReminder(wanted: boolean) {
@@ -1187,6 +1226,8 @@ function addOrders(...orders: Partial<FakeApi['orders'][number]>[]) {
     cancelledAt: null,
     usedDiscount: false,
     payment: null,
+    returnableUntil: null,
+    returns: [],
     ...order,
   }))
 }
@@ -1834,4 +1875,228 @@ test.each(['RETURNING', 'RETURNED'])('the payment page of a cancelled order lead
   expect(await screen.findByText(status === 'RETURNED' ? 'Refunded $100.00' : 'Refund on its way')).toBeVisible()
   expect(window.location.pathname).toBe('/orders')
   expect(screen.queryByText(/Purchase complete/)).not.toBeInTheDocument()
+})
+
+/** Two lamps that Sara paid $190 for. They are here, and there is still time to return them. */
+const shipped = (order: Partial<FakeApi['orders'][number]> = {}) => ({
+  shippedAt: '2026-12-24T12:00:00Z',
+  returnableUntil: new Date(Date.now() + 86_400_000).toISOString(),
+  quantity: 2,
+  totalPrice: 190,
+  payment: { status: 'COMPLETED', amount: 190 },
+  ...order,
+})
+const parcel = (status: string, quantity = 1) => ({ id: `return-${status}`, quantity, status })
+const returnButton = () => screen.findByRole('button', { name: 'Return items of order order-0' })
+const choose = async (user: ReturnType<typeof open>, quantity: string) => {
+  const input = screen.getByRole('spinbutton', { name: /^Lamp/ })
+  await user.clear(input)
+  await user.type(input, quantity)
+}
+
+test('a customer returns part of an order', async () => {
+  addOrders(shipped())
+  const user = open('/orders')
+  await user.click(await returnButton())
+  const lamps = screen.getByRole('spinbutton', { name: 'Lamp, up to 2' })
+  expect(lamps).toHaveValue(0)
+  expect(lamps).toHaveAttribute('min', '0')
+  expect(lamps).toHaveAttribute('max', '2')
+
+  await choose(user, '1')
+  await user.click(screen.getByRole('button', { name: 'Return these items' }))
+
+  expect(await screen.findByText('Return: 1 × Lamp, $95.00 back when it arrives')).toBeVisible()
+  expect(await screen.findByText('Send it to: Shop Returns, 1 Example Street, 12345 Example City')).toBeVisible()
+  expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
+  expect(screen.getByText('Paid')).toBeVisible()
+
+  await user.click(await returnButton())
+  expect(screen.getByRole('spinbutton', { name: 'Lamp, up to 1' })).toHaveAttribute('max', '1')
+})
+
+test('a double click registers one return', async () => {
+  addOrders(shipped())
+  const user = open('/orders')
+  await user.click(await returnButton())
+  await choose(user, '1')
+
+  const button = screen.getByRole('button', { name: 'Return these items' })
+  fireEvent.click(button)
+  fireEvent.click(button)
+
+  expect(await screen.findByText(/^Return: 1 × Lamp/)).toBeVisible()
+  await waitFor(() => expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument())
+  expect(api.orders[0].returns).toHaveLength(1)
+})
+
+test('a customer closes the form without returning anything', async () => {
+  addOrders(shipped())
+  const user = open('/orders')
+  await user.click(await returnButton())
+  await user.click(screen.getByRole('button', { name: 'Return these items' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Choose at least one item to return.')
+
+  await user.click(screen.getByRole('button', { name: 'Keep everything' }))
+
+  expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(await returnButton()).toHaveFocus()
+  expect(api.orders[0].returns).toEqual([])
+})
+
+test('the form says what happens to the money and the discount', async () => {
+  addOrders(shipped(), shipped({ usedDiscount: true, payment: null }))
+  const user = open('/orders')
+  await user.click(await returnButton())
+  const form = screen.getByRole('form', { name: 'Return items of order order-0' })
+  expect(form).toHaveTextContent('You get back what you paid for them when they arrive.')
+  expect(form).toHaveTextContent('If you return everything, the 5% off your next purchase goes too.')
+
+  await user.click(screen.getByRole('button', { name: 'Return items of order order-1' }))
+  const other = screen.getByRole('form', { name: 'Return items of order order-1' })
+  expect(other).not.toHaveTextContent('paid')
+  expect(other).not.toHaveTextContent('5%')
+})
+
+test('a customer withdraws a return', async () => {
+  addOrders(shipped({ returns: [parcel('EXPECTED', 2)] }))
+  const user = open('/orders')
+  await user.click(await screen.findByRole('button', { name: 'Withdraw return of 2 × Lamp from order order-0' }))
+
+  expect(await screen.findByText('Withdrawn')).toBeVisible()
+  expect(screen.queryByText(/^Send it to/)).not.toBeInTheDocument()
+  await user.click(await returnButton())
+  expect(screen.getByRole('spinbutton', { name: 'Lamp, up to 2' })).toBeVisible()
+})
+
+test('each status of a return says what happens to the money', async () => {
+  addOrders(shipped({ quantity: 4, totalPrice: 380, returns: ['REFUNDING', 'REFUNDED', 'WITHDRAWN', 'CLOSED'].map((status) => parcel(status)) }))
+  open('/orders')
+
+  for (const text of ['Refund on its way', 'Refunded $95.00', 'Withdrawn', 'Closed by the shop']) {
+    expect(await screen.findByText(text)).toBeVisible()
+  }
+  expect(screen.getAllByText('Return: 1 × Lamp')).toHaveLength(4)
+  expect(screen.queryByRole('button', { name: /^Withdraw/ })).not.toBeInTheDocument()
+})
+
+test.each([
+  ['without a payment', { payment: null }],
+  ['for nothing', { totalPrice: 0 }],
+])('a return without money says nothing about it: %s', async (_, order) => {
+  addOrders(shipped({ ...order, returns: [parcel('EXPECTED'), parcel('ARRIVED')] }))
+  open('/orders')
+
+  expect(await screen.findByText('Not arrived yet')).toBeVisible()
+  expect(screen.getByText('Arrived')).toBeVisible()
+  for (const line of screen.getAllByText(/^Return: /)) expect(line).toHaveTextContent(/^Return: 1 × Lamp$/)
+})
+
+test('an order can be returned only while there is time and something left', async () => {
+  addOrders(
+    {},
+    shipped({ returnableUntil: new Date(Date.now() - 1000).toISOString() }),
+    shipped({ returns: [parcel('EXPECTED'), parcel('REFUNDED')] }),
+    shipped({ returns: [parcel('EXPECTED'), parcel('CLOSED')] }),
+  )
+  open('/orders')
+  await screen.findAllByRole('listitem')
+
+  expect(screen.getAllByRole('button', { name: /^Return items/ }).map((button) => button.getAttribute('aria-label'))).toEqual([
+    'Return items of order order-3',
+  ])
+})
+
+test('a return that comes too late says so', async () => {
+  addOrders(shipped(), shipped())
+  const user = open('/orders')
+  await user.click(await returnButton())
+  await choose(user, '1')
+  api.failNext = { status: 400, detail: 'The 30 days for returning this order are over.' }
+  api.orders[0].returnableUntil = new Date(Date.now() - 1000).toISOString()
+  await user.click(screen.getByRole('button', { name: 'Return these items' }))
+
+  const [newer, older] = screen.getAllByRole('listitem')
+  expect(await within(older).findByRole('alert')).toHaveTextContent('The 30 days for returning this order are over.')
+  expect(within(newer).queryByRole('alert')).not.toBeInTheDocument()
+  expect(within(older).getByRole('spinbutton')).toHaveValue(1)
+  expect(api.orders[0].returns).toEqual([])
+})
+
+test('a refund of a return shows by itself', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    addOrders(shipped({ returns: [parcel('REFUNDING')] }))
+    open('/orders')
+    expect(await screen.findByText('Refund on its way')).toBeVisible()
+
+    api.orders[0].returns[0].status = 'REFUNDED'
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(await screen.findByText('Refunded $95.00')).toBeVisible()
+
+    const before = ordersRead()
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(ordersRead()).toBe(before)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('the admin receives a return', async () => {
+  addOrders(shipped({ owner: omar.email, returns: [parcel('EXPECTED', 2), parcel('WITHDRAWN')] }))
+  const user = manage()
+  await user.click(await screen.findByRole('link', { name: 'Returns' }))
+
+  const [first, ...others] = await screen.findAllByRole('listitem')
+  expect(others).toEqual([])
+  expect(within(first).getByRole('heading', { name: 'Order order-0' })).toBeVisible()
+  const sellable = within(first).getByRole('spinbutton', { name: '2 × Lamp, can be sold again:' })
+  expect(sellable).toHaveValue(2)
+  expect(sellable).toHaveAttribute('max', '2')
+
+  await user.clear(sellable)
+  await user.type(sellable, '0')
+  await user.click(within(first).getByRole('button', { name: 'It has arrived: return for order order-0' }))
+
+  expect(await screen.findByText('No returns are on their way.')).toBeVisible()
+  expect(screen.getByText('The return for order order-0 has arrived.')).toBeVisible()
+  expect(api.received).toEqual([{ sellable: [{ productId: 'lamp', quantity: 0 }] }])
+})
+
+test('a return that was withdrawn a moment ago leaves the list with an explanation', async () => {
+  addOrders(shipped({ returns: [parcel('EXPECTED')] }))
+  api.signedIn = admin.email
+  const user = open('/manage/returns')
+  const button = await screen.findByRole('button', { name: /^It has arrived/ })
+  api.orders[0].returns[0].status = 'WITHDRAWN'
+  api.failNext = { status: 400, detail: 'This return is no longer expected.' }
+  await user.click(button)
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('This return is no longer expected.')
+  expect(await screen.findByText('No returns are on their way.')).toBeVisible()
+})
+
+test('the admin closes a return after confirming it', async () => {
+  addOrders(shipped({ returns: [parcel('EXPECTED')] }))
+  api.signedIn = admin.email
+  const user = open('/manage/returns')
+  await user.click(await screen.findByRole('button', { name: 'Close return for order order-0' }))
+  const question = screen.getByRole('group', { name: 'Close return for order order-0?' })
+  expect(question).toHaveTextContent('Close this return? The customer gets no money back.')
+  await user.click(within(question).getByRole('button', { name: 'Keep it' }))
+  expect(api.orders[0].returns[0].status).toBe('EXPECTED')
+
+  await user.click(screen.getByRole('button', { name: 'Close return for order order-0' }))
+  await user.click(screen.getByRole('button', { name: 'Yes, close it' }))
+
+  expect(await screen.findByText('The return for order order-0 is closed.')).toBeVisible()
+  expect(await screen.findByText('No returns are on their way.')).toBeVisible()
+  expect(api.orders[0].returns[0].status).toBe('CLOSED')
+})
+
+test('a customer can not open the returns', async () => {
+  addOrders(shipped({ returns: [parcel('EXPECTED')] }))
+  open('/manage/returns')
+  expect(await screen.findByText('Only an admin can open this page.')).toBeVisible()
 })
