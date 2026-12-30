@@ -54,9 +54,15 @@ public static class PaymentsApp
         payments.MapGet("{id:guid}", (Guid id, PaymentStore store) => Answer(store.Find(id)));
         payments.MapPost("{id:guid}/close", (Guid id, PaymentStore store) => Answer(store.Change(id, Close)));
         payments.MapPost("{id:guid}/refund", (Guid id, PaymentStore store) =>
-            store.Change(id, p => p.State == PaymentState.Paid ? p with { IsRefunded = true } : p) is { IsRefunded: false }
+            store.Change(id, p => p is { State: PaymentState.Paid, Refunds: null } ? p with { IsRefunded = true } : p) is { IsRefunded: false }
                 ? Results.Conflict()
                 : Answer(store.Find(id)));
+        payments.MapPost("{id:guid}/refunds/{refundId:guid}", (Guid id, Guid refundId, PartialRefund request, PaymentStore store) =>
+        {
+            if (request.Amount <= 0) return Results.BadRequest();
+            var payment = store.Change(id, p => p.RefundPart(refundId, request.Amount));
+            return payment is null || payment.Refunds?.GetValueOrDefault(refundId) == request.Amount ? Answer(payment) : Results.Conflict();
+        });
 
         IResult Answer(Payment? payment) => payment is null ? Results.NotFound() : Results.Ok(Describe(payment));
 
@@ -66,7 +72,8 @@ public static class PaymentsApp
             Url = $"{(app.Configuration["PublicUrl"] ?? "http://localhost:8090").TrimEnd('/')}/pay/{payment.Id}",
             State = payment.State.ToString().ToLowerInvariant(),
             payment.Amount,
-            payment.IsRefunded
+            payment.IsRefunded,
+            payment.RefundedAmount
         };
     }
 
@@ -106,6 +113,8 @@ public static class PaymentsApp
 
     private static bool IsWebAddress(string address) =>
         Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
+
+    private record PartialRefund([property: JsonRequired] decimal Amount);
 
     private record NewPayment(
         [property: JsonRequired] Guid Id,

@@ -653,6 +653,43 @@ address {
   grid-column: 1 / -1;
 }
 
+/* The text, and the button to withdraw it next to it. */
+.return {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.25rem 0.75rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.return .label,
+.return .muted {
+  grid-column: 1;
+}
+
+.return button {
+  grid-area: 1 / 2 / span 2;
+  margin: -0.25rem -0.625rem 0 0;
+}
+
+.return-items {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.return-items > :not(button),
+.return-items p + button:last-child {
+  grid-column: 1 / -1;
+}
+
+.return-items label {
+  grid-template-columns: minmax(0, 1fr) 5rem;
+  align-items: center;
+  gap: 0.75rem;
+}
+
 /* Sign in */
 
 .sign-in {

@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using AwesomeAssertions;
+using FakePayments;
 
 namespace Shop.Tests;
 
@@ -147,6 +148,102 @@ public class FakePaymentsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PartialRefund_Should_HappenOnce_ForEachId()
+    {
+        var id = await StartPaidAsync(95m);
+        var (first, second) = (Guid.NewGuid(), Guid.NewGuid());
+
+        foreach (var (refund, amount, total) in new[] { (first, 19m, 19m), (first, 19m, 19m), (second, 76m, 95m) })
+        {
+            (await RefundPartAsync(id, refund, amount)).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await ReadAsync(id)).RefundedAmount.Should().Be(total);
+        }
+    }
+
+    [Fact]
+    public async Task PartialRefunds_Should_NeverBeMoreThanWasPaid()
+    {
+        var id = await StartPaidAsync(95m);
+        (await RefundPartAsync(id, Guid.NewGuid(), 90m)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await RefundPartAsync(id, Guid.NewGuid(), 5.01m)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        (await ReadAsync(id)).RefundedAmount.Should().Be(90m);
+    }
+
+    [Fact]
+    public async Task ManyPartialRefundsAtOnce_Should_NeverBeMoreThanWasPaid()
+    {
+        var id = await StartPaidAsync(95m);
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => RefundPartAsync(id, Guid.NewGuid(), 40m)));
+
+        responses.Count(r => r.StatusCode == HttpStatusCode.OK).Should().Be(2);
+        (await ReadAsync(id)).RefundedAmount.Should().Be(80m);
+    }
+
+    [Fact]
+    public async Task TheSameRefund_Should_NotChangeItsAmount()
+    {
+        var id = await StartPaidAsync(95m);
+        var refund = Guid.NewGuid();
+        (await RefundPartAsync(id, refund, 19m)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await RefundPartAsync(id, refund, 20m)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        (await ReadAsync(id)).RefundedAmount.Should().Be(19m);
+    }
+
+    [Fact]
+    public async Task AnUnpaidPayment_Should_HaveNoPartialRefund()
+    {
+        var id = Guid.NewGuid();
+        await StartAsync(id, 95m);
+
+        (await RefundPartAsync(id, Guid.NewGuid(), 19m)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        (await ReadAsync(id)).RefundedAmount.Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task FullAndPartialRefunds_Should_ExcludeEachOther()
+    {
+        var (partial, full) = (await StartPaidAsync(95m), await StartPaidAsync(95m));
+        (await RefundPartAsync(partial, Guid.NewGuid(), 19m)).StatusCode.Should().Be(HttpStatusCode.OK);
+        await PostAsync($"/payments/{full}/refund");
+
+        (await _client.PostAsync($"/payments/{partial}/refund", null)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await RefundPartAsync(full, Guid.NewGuid(), 19m)).StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        (await ReadAsync(partial)).Should().BeEquivalentTo(new { IsRefunded = false, RefundedAmount = 19m });
+        (await ReadAsync(full)).Should().BeEquivalentTo(new { IsRefunded = true, RefundedAmount = 95m });
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task ABadPartialRefund_Should_BeRefused(decimal amount)
+    {
+        var id = await StartPaidAsync(95m);
+
+        (await RefundPartAsync(id, Guid.NewGuid(), amount)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Restart_Should_KeepPartialRefunds()
+    {
+        var id = await StartPaidAsync(95m);
+        var refund = Guid.NewGuid();
+        await RefundPartAsync(id, refund, 19m);
+
+        await _payments.StopAsync();
+        await _payments.StartAsync();
+
+        (await RefundPartAsync(id, refund, 19m)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await ReadAsync(id)).RefundedAmount.Should().Be(19m);
+    }
+
+    [Fact]
     public async Task Restart_Should_KeepPayments()
     {
         var (open, paid) = (Guid.NewGuid(), Guid.NewGuid());
@@ -158,6 +255,27 @@ public class FakePaymentsTests : IAsyncLifetime
 
         (await ReadAsync(open)).State.Should().Be("open");
         (await ReadAsync(paid)).Should().BeEquivalentTo(new { State = "paid", Amount = 95m });
+    }
+
+    [Fact]
+    public void AFileFromBeforePartialRefunds_Should_StayReadable()
+    {
+        var folder = Directory.CreateTempSubdirectory("payments-").FullName;
+        try
+        {
+            var id = Guid.NewGuid();
+            File.WriteAllText(Path.Combine(folder, $"{id}.json"),
+                $$"""{"Id":"{{id}}","Amount":95,"EndsAt":"2026-12-29T12:15:00+00:00","ReturnUrl":"{{Return}}","NotifyUrl":"{{Return}}","PaidAt":"2026-12-29T12:00:00+00:00","IsClosed":false,"IsRefunded":false,"IsShopTold":true}""");
+
+            var payment = new PaymentStore(folder).Find(id)!;
+
+            payment.PaidAt.Should().NotBeNull();
+            payment.Refunds.Should().BeNull();
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     [Fact]
@@ -215,6 +333,7 @@ public class FakePaymentsTests : IAsyncLifetime
             (await client.GetAsync($"/payments/{id}")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
             (await client.PostAsync($"/payments/{id}/close", null)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
             (await client.PostAsync($"/payments/{id}/refund", null)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+            (await client.PostAsJsonAsync($"/payments/{id}/refunds/{id}", new { amount = 1 })).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         }
 
         (await nobody.GetAsync("/health")).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -229,6 +348,7 @@ public class FakePaymentsTests : IAsyncLifetime
         (await _client.GetAsync($"/payments/{id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await _client.PostAsync($"/payments/{id}/close", null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await _client.PostAsync($"/payments/{id}/refund", null)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await RefundPartAsync(id, Guid.NewGuid(), 1m)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await _client.GetAsync($"/pay/{id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await RunningPayments.ClickAsync($"{_payments.Address}/pay/{id}", "pay")).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
@@ -250,6 +370,16 @@ public class FakePaymentsTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         return (await response.Content.ReadFromJsonAsync<Answer>())!;
     }
+
+    private async Task<Guid> StartPaidAsync(decimal amount)
+    {
+        var id = Guid.NewGuid();
+        await RunningPayments.PayAsync((await StartAsync(id, amount)).Url);
+        return id;
+    }
+
+    private Task<HttpResponseMessage> RefundPartAsync(Guid id, Guid refund, decimal amount) =>
+        _client.PostAsJsonAsync($"/payments/{id}/refunds/{refund}", new { amount });
 
     private async Task<Answer> ReadAsync(Guid id) => (await _client.GetFromJsonAsync<Answer>($"/payments/{id}"))!;
 
@@ -285,7 +415,7 @@ public class FakePaymentsTests : IAsyncLifetime
         await _payments.DisposeAsync();
     }
 
-    private record Answer(string Url, string State, decimal Amount, bool IsRefunded);
+    private record Answer(string Url, string State, decimal Amount, bool IsRefunded, decimal RefundedAmount);
 
     /// <summary>Answers 204, or first what is waiting in Answers.</summary>
     private class ShopThatAnswers : HttpMessageHandler

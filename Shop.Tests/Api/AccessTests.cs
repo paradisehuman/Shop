@@ -25,7 +25,11 @@ public class AccessTests(ShopApiFactory factory) : ApiTestBase(factory)
             await CheckoutAsync(Client, basket),
             await Client.GetAsync("/api/Order"),
             await Client.GetAsync($"/api/Order/{Guid.NewGuid()}"),
-            await Client.PostAsync($"/api/Order/{Guid.NewGuid()}/ship", null)
+            await Client.PostAsync($"/api/Order/{Guid.NewGuid()}/ship", null),
+            await Client.PostAsJsonAsync($"/api/Order/{Guid.NewGuid()}/returns", new { items = Array.Empty<object>() }),
+            await Client.PostAsync($"/api/Order/{Guid.NewGuid()}/returns/{Guid.NewGuid()}/withdraw", null),
+            await Client.PostAsync($"/api/Order/{Guid.NewGuid()}/returns/{Guid.NewGuid()}/close", null),
+            await Client.PostAsJsonAsync($"/api/Order/{Guid.NewGuid()}/returns/{Guid.NewGuid()}/arrive", new { sellable = Array.Empty<object>() })
         ];
 
         responses.Should().OnlyContain(r => r.StatusCode == HttpStatusCode.Unauthorized);
@@ -41,6 +45,7 @@ public class AccessTests(ShopApiFactory factory) : ApiTestBase(factory)
     [InlineData("payment(id: \"11111111-1111-1111-1111-111111111111\") { status }")]
     [InlineData("openPayment { id }")]
     [InlineData("returnedPayments { id }")]
+    [InlineData("returnsToReceive { nodes { id } }")]
     public async Task Visitors_Should_GetAnErrorForPrivateFields(string field)
     {
         var error = await QueryErrorAsync(Client, $"{{ {field} }}");

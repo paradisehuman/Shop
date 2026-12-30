@@ -21,6 +21,7 @@ public class ShopDbContext : IdentityUserContext<Account, Guid>, IDataProtection
     public DbSet<Customer> Customers { get; set; }
     public DbSet<Discount> Discounts { get; set; }
     public DbSet<Order> Orders { get; set; }
+    public DbSet<OrderReturn> OrderReturns { get; set; }
     public DbSet<Payment> Payments { get; set; }
     public DbSet<StockReminder> StockReminders { get; set; }
     public DbSet<OutboxMessage> OutboxMessages { get; set; }
@@ -134,6 +135,19 @@ public class ShopDbContext : IdentityUserContext<Account, Guid>, IDataProtection
 
         modelBuilder.Entity<OrderItem>()
             .OwnsOne(i => i.UnitPrice, p => { p.Property(x => x.Value).HasColumnName("UnitPrice").IsRequired(); });
+
+        modelBuilder.Entity<Order>().HasMany(o => o.Returns).WithOne().HasForeignKey(r => r.OrderId).IsRequired();
+
+        // The constructor sets the ID. Without this, EF Core would take a new return of a loaded order for an existing row.
+        modelBuilder.Entity<OrderReturn>().Property(r => r.Id).ValueGeneratedNever();
+        modelBuilder.Entity<OrderReturn>().Property(r => r.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+        modelBuilder.Entity<OrderReturn>().HasIndex(r => r.Status); // for the background job and the admin's list
+        modelBuilder.Entity<OrderReturn>()
+            .OwnsOne(r => r.Amount, p => { p.Property(x => x.Value).HasColumnName("Amount").IsRequired(); });
+        modelBuilder.Entity<OrderReturn>().HasMany(r => r.Items).WithOne().HasForeignKey("ReturnId").IsRequired();
+        modelBuilder.Entity<ReturnItem>()
+            .OwnsOne(i => i.UnitPrice, p => { p.Property(x => x.Value).HasColumnName("UnitPrice").IsRequired(); });
+        modelBuilder.Entity<ReturnItem>().Navigation(i => i.UnitPrice).IsRequired();
 
         modelBuilder.Entity<Payment>()
             .OwnsOne(p => p.Amount, p => { p.Property(x => x.Value).HasColumnName("Amount").IsRequired(); });

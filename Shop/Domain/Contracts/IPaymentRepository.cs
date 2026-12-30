@@ -21,6 +21,10 @@ public interface IPaymentRepository
     Task<List<Guid>> GetOverdueIdsAsync(DateTimeOffset now);
     /// <summary>Payments whose money should go back now. The same limit applies.</summary>
     Task<List<Guid>> GetIdsToReturnAsync(DateTimeOffset now);
+    /// <summary>Returns of items whose money should go back now. The same limit applies.</summary>
+    Task<List<Guid>> GetReturnIdsToRefundAsync(DateTimeOffset now);
+    /// <summary>A return and the payment of its order, or null. Saving the payment saves the return too.</summary>
+    Task<(OrderReturn Return, Payment Payment)?> FindReturnAsync(Guid id);
     /// <summary>
     /// Saves everything, and always writes the payment, so that of two requests at the same moment only one succeeds.
     /// </summary>

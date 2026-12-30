@@ -7,12 +7,13 @@ Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design, 
 
 - **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock. Two customers can't both get the last item.
 - **Customers** register with an email and password. They reach only their own baskets, orders and discounts. A link by email lets them choose a new password, and another one confirms their email. They can shop before that. After it, they also get an email with the items, the prices and the total of every order.
-- **Sold-out products** have a button that asks for an email when they are back. Everyone who waits gets one, whether the admin added stock, a basket was abandoned or an order was cancelled. It needs a confirmed email.
-- **The admin** adds, edits and restocks products, takes them off sale, and sees the total of all discounts. The admin also sees which orders to send, with their addresses, and marks them as shipped or cancels them.
+- **Sold-out products** have a button that asks for an email when they are back. Everyone who waits gets one, whether the admin added stock, a basket was abandoned, an order was cancelled or one was returned. It needs a confirmed email.
+- **The admin** adds, edits and restocks products, takes them off sale, and sees the total of all discounts. The admin also sees which orders to send, with their addresses, and marks them as shipped or cancels them, and which returns to expect.
 - **Baskets** belong to a customer and are locked once purchased. After 30 minutes without changes, a basket's stock goes back on sale. Its items stay, and checkout reserves them again if there is enough stock. A basket holds the price of an item for as long as it holds the stock, so a price change never surprises a customer who is shopping. Taking fewer keeps that price, and adding more moves the whole item to today's price. A basket is deleted 90 days after its last change; orders stay.
 - **Checkout** asks for the address and leads to a payment page. Once the payment is made, the shop saves the order and gives the customer 5% off their next purchase. Each discount works once. The order also comes if the customer closes the browser after paying. If it can't be created, the money goes back by itself. The payment page is only a stand-in: no real money moves.
 - **While paying**, the basket is locked and keeps its stock and prices. The page works for 15 minutes. The customer can continue later, or stop and change the basket.
 - **Orders** are being prepared until the admin marks them as shipped, which can't be undone. Until then, the customer or the admin can cancel them. This puts the items back into stock, sends the full payment back, and takes back the 5% off the next purchase if the order gave it. The customer sees all this with their orders, and gets an email if their address is confirmed.
+- **Returns:** a customer can send items of a shipped order back, and has 30 days after shipping to say so. When the parcel arrives, the admin says how many items can be sold again. Those go back into stock, and the customer gets back what they paid for all of them. An order can have several returns. Once everything is back, the 5% off the next purchase goes too, if the order gave it.
 - **Domain events**, such as `BasketCompletedEvent`, are saved with the change that caused them, then sent to RabbitMQ and handled by Rebus consumers. If RabbitMQ is down, they wait and are sent later. If one arrives twice, it is handled once.
 
 ## Run it
@@ -45,7 +46,7 @@ To see a complete purchase, leave the stack running and use a second terminal:
 ./scripts/smoke-test.sh
 ```
 
-It creates a product as the admin, checks that nobody else can, registers two customers, buys twice and pays like a customer, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It confirms an email and chooses a new password with the links from the emails. It changes a price while the product is in a basket and checks that the basket keeps the old one, also after taking fewer. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It checks that an order comes without returning to the shop after paying, that 15 checkouts at once give one payment and one order, and that the basket can still be changed while the payment provider is stopped. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back, and that the customer gets one email about the order. It ships that order as the admin and checks that another email arrives, then cancels one more order and checks the stock, the discount, the refund and the email. While RabbitMQ is down, it also restocks a product that a customer waits for, and checks that one email about it arrives. At the end, it checks that the monitoring dashboard shows a request.
+It creates a product as the admin, checks that nobody else can, registers two customers, buys twice and pays like a customer, checks that the customers can't see each other's orders, and checks that the second purchase is 5% cheaper. It confirms an email and chooses a new password with the links from the emails. It changes a price while the product is in a basket and checks that the basket keeps the old one, also after taking fewer. It also sends 15 requests at once for the last item in stock and checks that only one gets it. It checks that an order comes without returning to the shop after paying, that 15 checkouts at once give one payment and one order, and that the basket can still be changed while the payment provider is stopped. It then stops RabbitMQ briefly, buys again, sends each waiting event twice, and checks that the purchase event is handled exactly once after RabbitMQ is back, and that the customer gets one email about the order. It ships that order as the admin and checks that another email arrives, then cancels one more order and checks the stock, the discount, the refund and the email. It also returns the shipped order, and checks the same. While RabbitMQ is down, it also restocks a product that a customer waits for, and checks that one email about it arrives. At the end, it checks that the monitoring dashboard shows a request.
 
 ### With Terraform
 
@@ -121,7 +122,7 @@ The reasons behind the design are in the [architecture decision record](docs/adr
 - **Database:** if the API can't reach it, the status is `Unhealthy` and the status code is `503`.
 - **Events:** if one has waited for more than a minute, the status is `Degraded`, still with `200`. This usually means that RabbitMQ is down. The shop goes on selling, and the events are sent later.
 - **Email:** if one should have been sent more than five minutes ago, the status is `Degraded` too. This usually means that the email server is down.
-- **Payment:** if the payment provider doesn't answer or refuses the key, the status is `Degraded` too. So it is if the time of a payment was over more than five minutes ago and the shop still doesn't know how it ended, or if money has waited that long to go back. Without the provider, customers can't buy, but everything else works.
+- **Payment:** if the payment provider doesn't answer or refuses the key, the status is `Degraded` too. So it is if the time of a payment was over more than five minutes ago and the shop still doesn't know how it ended, or if money has waited that long to go back, also for a return. Without the provider, customers can't buy, but everything else works.
 
 The API starts without RabbitMQ and keeps trying to connect. Without the database it can't start, so Docker restarts it until it can.
 
@@ -135,7 +136,7 @@ nginx tells the API the address of a visitor. The API believes it because `ASPNE
 
 The shop creates an order only after asking the provider whether the payment was made. It asks when the customer comes back, when the provider sends a message, and when the time for paying is over. If the provider doesn't answer then, the shop keeps the basket locked and asks again.
 
-Cancelling a paid order works while the provider is down too. The money usually goes back within a few seconds. If the provider doesn't answer, the shop tries again after a minute, and then less and less often, but at least once an hour.
+Cancelling a paid order and receiving a return work while the provider is down too. The money usually goes back within a few seconds. If the provider doesn't answer, the shop tries again after a minute, and then less and less often, but at least once an hour.
 
 To run the API with `dotnet run`, start the provider too:
 
@@ -153,11 +154,15 @@ The settings are under `Payment` in [`appsettings.json`](Shop/appsettings.json):
 | `TimeLimit` | How long a payment page works |
 | `CheckInterval`, `RetryInterval` | How often to look for payments whose time is over and money that has to go back, and how often while the provider doesn't answer |
 
+### Returns
+
+Customers send their parcels to the address under `Returns:Address` in [`appsettings.json`](Shop/appsettings.json). The page with the orders and the email about a return show it. The default is only an example.
+
 ### Email
 
 The shop saves each email in its database, and a background job sends it. If the email server is down, the emails wait and are sent later. After a day the job gives up, because the links in them work for one day. A customer gets at most one email with a link of each kind every five minutes.
 
-Every order gets its own email, and another one when it is shipped or cancelled, but only if the customer has confirmed their address. Otherwise, a typo would show the purchase to a stranger. Orders from before that get no email later. If a payment gives no order, a customer with a confirmed address gets an email that the money is on its way back.
+Every order gets its own email, and another one when it is shipped or cancelled, but only if the customer has confirmed their address. Otherwise, a typo would show the purchase to a stranger. Orders from before that get no email later. A return also gets two: where to send it, and that it has arrived. If a payment gives no order, a customer with a confirmed address gets an email that the money is on its way back.
 
 A customer who waits for a sold-out product gets one email when it is back, and can then ask again. It keeps nothing for them: everyone who waits gets the email, even if only one item is back. If the product is sold out again before the emails are written, they all go on waiting.
 
@@ -184,7 +189,7 @@ The dashboard keeps everything in memory, up to a limit, and starts empty after 
 
 ## API
 
-`POST` and `PUT` take a JSON body. `GET` and `DELETE` take query parameters, unless shown in the path. Creating a product or basket returns its ID, for example `{"id":"..."}`, and registering returns the customer's ID.
+`POST` and `PUT` take a JSON body. `GET` and `DELETE` take query parameters, unless shown in the path. Creating a product, basket or return gives its ID, for example `{"id":"..."}`, and registering returns the customer's ID.
 
 | Method | Path | Fields or parameters |
 | --- | --- | --- |
@@ -214,6 +219,10 @@ The dashboard keeps everything in memory, up to a limit, and starts empty after 
 | `GET` | `/api/Order/{id}` | none |
 | `POST` | `/api/Order/{id}/ship` (admin only) | none |
 | `POST` | `/api/Order/{id}/cancel` | none |
+| `POST` | `/api/Order/{id}/returns`: will send items back | `items`, each with `productId` and `quantity` |
+| `POST` | `/api/Order/{id}/returns/{returnId}/withdraw`: keeps them | none |
+| `POST` | `/api/Order/{id}/returns/{returnId}/arrive` (admin only) | `sellable`, how many go back into stock, each with `productId` and `quantity` |
+| `POST` | `/api/Order/{id}/returns/{returnId}/close` (admin only): the parcel never came | none |
 
 Registering and signing in set a cookie, which browsers send by themselves. With `curl`, use `-c cookies.txt` to keep it and `-b cookies.txt` to send it. Everything except registering, signing in and out, the emailed links and reading products needs it and returns `401` without it. The admin endpoints return `403` to customers. Asking for a new password always succeeds, so it doesn't tell whether an email has an account. A new password signs out the other devices within a minute. Registering always creates a customer. The API creates the admin at startup from the settings `Admin:Email` and `Admin:Password`, and has no admin without them.
 
@@ -232,12 +241,14 @@ Unknown IDs return `404`, and so do the IDs of someone else's basket, payment or
 | `products(first, after)` | Products on sale by title, up to 50 per page |
 | `product(id)` | One product with its price and stock |
 | `allProducts(first, after)` | For the admin: every product, on sale or not |
-| `discountTotal` | For the admin: the total of all discounts, without cancelled orders |
+| `discountTotal` | For the admin: the total of all discounts, without cancelled orders and returned items |
 | `ordersToShip(first, after)` | For the admin: the orders that still have to be sent, oldest first |
+| `returnsToReceive(first, after)` | For the admin: the returns whose parcel has not arrived, oldest first |
+| `returnAddress` | Where customers send their returns |
 | `me` | The signed-in customer's first name and email, whether the email is confirmed and whether they are an admin, or null |
 | `openBasket` | The basket the customer is filling or paying for, or null |
 | `basket(id)` | A basket with its items, discount and total |
-| `order(id)` | One order |
+| `order(id)` | One order with its returns |
 | `orders` | The customer's orders, newest first |
 | `payment(id)` | One payment with its status and amount, and whether it became an order |
 | `openPayment` | The payment that the customer has not finished, or null |
@@ -260,11 +271,11 @@ query {
 }
 ```
 
-All fields except `products`, `product` and `me` need a sign-in, and give an error with the code `NOT_SIGNED_IN` without one. The admin fields give customers the code `NOT_ALLOWED`. An unknown ID gives that field an error with the code `NOT_FOUND`, and the other fields still return their data. The schema can be downloaded from `/graphql?sdl`.
+All fields except `products`, `product`, `returnAddress` and `me` need a sign-in, and give an error with the code `NOT_SIGNED_IN` without one. The admin fields give customers the code `NOT_ALLOWED`. An unknown ID gives that field an error with the code `NOT_FOUND`, and the other fields still return their data. The schema can be downloaded from `/graphql?sdl`.
 
 ## UI
 
-The UI in `web` has screens for products, the basket, checkout, returning from the payment page, orders, signing in, confirming an email and choosing a new password. The admin also has one for managing products and one for the orders to ship. Visitors can look at the products. When they add one to the basket, they sign in or register first, and the product is then added. It is built with React, TypeScript, Vite and TanStack Query. It reads through GraphQL and makes changes through REST.
+The UI in `web` has screens for products, the basket, checkout, returning from the payment page, orders, signing in, confirming an email and choosing a new password. The admin also has one for managing products, one for the orders to ship and one for the returns to receive. Visitors can look at the products. When they add one to the basket, they sign in or register first, and the product is then added. It is built with React, TypeScript, Vite and TanStack Query. It reads through GraphQL and makes changes through REST.
 
 To work on it, install [Node.js 26](https://nodejs.org), keep the Docker Compose stack running for the API, and stop its `web` container to free port 3000:
 
@@ -304,8 +315,10 @@ To run only the tests that don't need Docker, use `dotnet test --filter "FullyQu
 - Pictures can't be uploaded. A product has the address of its picture.
 - Customers can't change their email address.
 - Products have no page of their own, so the email about one that is back leads to the list of products.
-- Payments are only a test. A refund always returns the full amount.
-- Orders can only be cancelled as a whole, and not returned after shipping. The shop doesn't know when one is delivered. Orders from before the shop asked for an address count as shipped.
+- Payments are only a test.
+- Orders can only be cancelled as a whole.
+- A return arrives as a whole too. If something is missing, the admin closes it, and the customer registers what was really sent, with at least 14 more days for it. Damaged items are refunded in full.
+- The shop doesn't know when an order is delivered, so the 30 days for returning it start when it is shipped. Orders from before the shop asked for an address count as shipped.
 - Most event consumers only log what they receive.
 
 ## Tech stack

@@ -16,7 +16,7 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229173017_RefundCancelledOrders";
+    public override string LastMigrationId => "20261230100715_AddReturnClosedAt";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -286,6 +286,40 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("OrderItem");
             });
 
+        modelBuilder.Entity("Shop.Domain.Entities.OrderReturn", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<DateTimeOffset?>("ArrivedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("ClosedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<DateTimeOffset?>("NextTryOn")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("OrderId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("Status")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("nvarchar(20)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("OrderId");
+
+                b.HasIndex("Status");
+
+                b.ToTable("OrderReturns");
+            });
+
         modelBuilder.Entity("Shop.Domain.Entities.Payment", b =>
             {
                 b.Property<Guid>("Id")
@@ -360,6 +394,32 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("Products");
+            });
+
+        modelBuilder.Entity("Shop.Domain.Entities.ReturnItem", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<Guid>("ProductId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("ProductTitle")
+                    .IsRequired()
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<int>("Quantity")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("ReturnId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ReturnId");
+
+                b.ToTable("ReturnItem");
             });
 
         modelBuilder.Entity("Shop.Domain.Entities.StockReminder", b =>
@@ -722,6 +782,34 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Shop.Domain.Entities.OrderReturn", b =>
+            {
+                b.HasOne("Shop.Domain.Entities.Order", null)
+                    .WithMany("Returns")
+                    .HasForeignKey("OrderId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.OwnsOne("Shop.Domain.ValueObjects.Price", "Amount", b1 =>
+                    {
+                        b1.Property<Guid>("OrderReturnId")
+                            .HasColumnType("uniqueidentifier");
+
+                        b1.Property<decimal>("Value")
+                            .HasColumnType("decimal(18,2)")
+                            .HasColumnName("Amount");
+
+                        b1.HasKey("OrderReturnId");
+
+                        b1.ToTable("OrderReturns");
+
+                        b1.WithOwner()
+                            .HasForeignKey("OrderReturnId");
+                    });
+
+                b.Navigation("Amount");
+            });
+
         modelBuilder.Entity("Shop.Domain.Entities.Payment", b =>
             {
                 b.OwnsOne("Shop.Domain.ValueObjects.Address", "Address", b1 =>
@@ -828,6 +916,35 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Shop.Domain.Entities.ReturnItem", b =>
+            {
+                b.HasOne("Shop.Domain.Entities.OrderReturn", null)
+                    .WithMany("Items")
+                    .HasForeignKey("ReturnId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.OwnsOne("Shop.Domain.ValueObjects.Price", "UnitPrice", b1 =>
+                    {
+                        b1.Property<Guid>("ReturnItemId")
+                            .HasColumnType("uniqueidentifier");
+
+                        b1.Property<decimal>("Value")
+                            .HasColumnType("decimal(18,2)")
+                            .HasColumnName("UnitPrice");
+
+                        b1.HasKey("ReturnItemId");
+
+                        b1.ToTable("ReturnItem");
+
+                        b1.WithOwner()
+                            .HasForeignKey("ReturnItemId");
+                    });
+
+                b.Navigation("UnitPrice")
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Shop.Domain.Entities.StockReminder", b =>
             {
                 b.HasOne("Shop.Domain.Entities.Customer", null)
@@ -860,6 +977,13 @@ partial class ShopDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("Shop.Domain.Entities.Order", b =>
+            {
+                b.Navigation("Items");
+
+                b.Navigation("Returns");
+            });
+
+        modelBuilder.Entity("Shop.Domain.Entities.OrderReturn", b =>
             {
                 b.Navigation("Items");
             });

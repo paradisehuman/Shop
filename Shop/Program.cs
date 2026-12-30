@@ -128,10 +128,16 @@ builder.Services.AddHttpClient<IPaymentProvider, PaymentProvider>((services, cli
     PaymentProvider.Configure(client, services.GetRequiredService<IOptions<PaymentOptions>>().Value));
 builder.Services.AddHostedService<PaymentBackgroundService>();
 
+builder.Services.AddOptions<ReturnOptions>()
+    .BindConfiguration("Returns")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.Address), "Returns needs an Address.")
+    .ValidateOnStart();
+
 builder.Services.AddScoped<IAccountService, AccountService>()
     .AddScoped<IAccountEmails, AccountEmails>()
     .AddScoped<IOrderEmails, OrderEmails>()
     .AddScoped<IPaymentEmails, PaymentEmails>()
+    .AddScoped<IReturnEmails, ReturnEmails>()
     .AddScoped<IStockReminderEmails, StockReminderEmails>()
     .AddScoped<ICustomerRepository, CustomerRepository>()
     .AddScoped<IProductService, ProductService>()
@@ -147,6 +153,7 @@ builder.Services.AddScoped<IAccountService, AccountService>()
     .AddScoped<IPaymentService, PaymentService>()
     .AddScoped<IPaymentRepository, PaymentRepository>()
     .AddScoped<IOrderService, OrderService>()
+    .AddScoped<IReturnService, ReturnService>()
     .AddScoped<IOrderRepository, OrderRepository>();
 
 var rabbitMq = builder.Configuration.GetSection("RabbitMqOptions").Get<RabbitMqOptions>()

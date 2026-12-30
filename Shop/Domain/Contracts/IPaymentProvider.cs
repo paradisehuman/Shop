@@ -24,6 +24,9 @@ public interface IPaymentProvider
     /// <summary>Gives the full amount back. Repeating this is safe.</summary>
     Task RefundAsync(Guid id);
 
+    /// <summary>Gives part of the amount back. Repeating this with the same refund ID is safe.</summary>
+    Task RefundPartAsync(Guid id, Guid refundId, decimal amount);
+
     Task<bool> AnswersAsync(CancellationToken cancellationToken);
 }
 

@@ -9,7 +9,12 @@ public record Payment(Guid Id, decimal Amount, DateTimeOffset EndsAt, string Ret
 {
     public DateTimeOffset? PaidAt { get; init; }
     public bool IsClosed { get; init; }
+
+    /// <summary>The full amount went back.</summary>
     public bool IsRefunded { get; init; }
+
+    /// <summary>Parts of the amount that went back, by the ID that the shop has given each. Null in older files.</summary>
+    public IReadOnlyDictionary<Guid, decimal>? Refunds { get; init; }
 
     /// <summary>The shop has confirmed the message about this payment.</summary>
     public bool IsShopTold { get; init; }
@@ -17,6 +22,14 @@ public record Payment(Guid Id, decimal Amount, DateTimeOffset EndsAt, string Ret
     internal PaymentState State => PaidAt is not null ? PaymentState.Paid
         : IsClosed || EndsAt <= DateTimeOffset.UtcNow ? PaymentState.Closed
         : PaymentState.Open;
+
+    internal decimal RefundedAmount => IsRefunded ? Amount : Refunds?.Values.Sum() ?? 0;
+
+    /// <summary>The same ID gives the money back only once. Without a change, the refund is refused.</summary>
+    internal Payment RefundPart(Guid refundId, decimal amount) =>
+        State == PaymentState.Paid && Refunds?.ContainsKey(refundId) != true && RefundedAmount + amount <= Amount
+            ? this with { Refunds = new Dictionary<Guid, decimal>(Refunds ?? new Dictionary<Guid, decimal>()) { [refundId] = amount } }
+            : this;
 }
 
 /// <summary>

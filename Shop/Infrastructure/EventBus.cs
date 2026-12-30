@@ -114,6 +114,8 @@ public class EventBus(
         await bus.Subscribe<OrderCreatedEvent>();
         await bus.Subscribe<OrderShippedEvent>();
         await bus.Subscribe<OrderCancelledEvent>();
+        await bus.Subscribe<ReturnRegisteredEvent>();
+        await bus.Subscribe<ReturnArrivedEvent>();
         await bus.Subscribe<PaymentRefusedEvent>();
     }
 }

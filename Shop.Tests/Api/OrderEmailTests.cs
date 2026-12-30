@@ -49,15 +49,6 @@ public class OrderEmailTests(ShopApiFactory factory) : ApiTestBase(factory)
         (await OrderEmailsAsync(email))[0].Text.Should().Contain(string.Join("\n", titles.Select(t => $"1 × {t}: $10.00")));
     }
 
-    private async Task<(HttpClient Client, string Email)> CreateConfirmedCustomerAsync()
-    {
-        var (customer, email) = (Factory.CreateClient(), NewEmail());
-        (await RegisterAsync(customer, email)).StatusCode.Should().Be(HttpStatusCode.OK);
-        await Factory.QueryAsync(db => db.Users.Where(a => a.Email == email)
-            .ExecuteUpdateAsync(set => set.SetProperty(a => a.EmailConfirmed, true)));
-        return (customer, email);
-    }
-
     private async Task<List<ReceivedEmail>> OrderEmailsAsync(string email) =>
         (await Factory.ReadEmailsAsync(email)).Where(e => e.Subject.StartsWith("Your order")).ToList();
 }

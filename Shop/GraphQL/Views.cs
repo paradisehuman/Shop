@@ -73,6 +73,26 @@ public record PaymentView(
 [GraphQLName("OrderPayment")]
 public record OrderPaymentView(PaymentStatus Status, decimal Amount);
 
+[GraphQLName("ReturnItem")]
+public record ReturnItemView(Guid ProductId, string ProductTitle, int Quantity);
+
+[GraphQLName("OrderReturn")]
+public record OrderReturnView(
+    Guid Id,
+    DateTimeOffset CreatedAt,
+    ReturnStatus Status,
+    [property: GraphQLDescription("What the customer gets for it. Until it arrives, another return that arrives first can change it by a cent.")]
+    decimal Amount,
+    IReadOnlyList<ReturnItemView> Items);
+
+[GraphQLName("ReturnToReceive")]
+public record ReturnToReceiveView(Guid Id, Guid OrderId, DateTimeOffset CreatedAt, IReadOnlyList<ReturnItemView> Items)
+{
+    /// <summary>For database queries, so only these columns are read.</summary>
+    internal static readonly Expression<Func<OrderReturn, ReturnToReceiveView>> Projection = r => new ReturnToReceiveView(
+        r.Id, r.OrderId, r.CreatedAt, r.Items.Select(i => new ReturnItemView(i.ProductId, i.ProductTitle, i.Quantity)).ToList());
+}
+
 [GraphQLName("Order")]
 public record OrderView(
     Guid Id,
@@ -86,7 +106,16 @@ public record OrderView(
     [property: GraphQLDescription("Null for orders that cost nothing, and for those from before the shop took payments.")] OrderPaymentView? Payment,
     IReadOnlyList<OrderItemView> Items)
 {
-    /// <summary>For database queries, so only these columns are read.</summary>
+    [GraphQLDescription("The last moment to register a return. Null for an order that is not shipped.")]
+    public DateTimeOffset? ReturnableUntil { get; init; }
+
+    [GraphQLDescription("The oldest first.")]
+    public IReadOnlyList<OrderReturnView> Returns { get; init; } = [];
+
+    /// <summary>
+    /// For database queries, so only these columns are read. It leaves out what belongs to returns, because a database can't
+    /// calculate their amounts. So use it only for orders that are not shipped, which have none.
+    /// </summary>
     internal static readonly Expression<Func<Order, OrderView>> Projection = o => new OrderView(
         o.Id, o.CustomerId, o.CreatedAt, o.TotalPrice.Value,
         o.Address == null
@@ -96,5 +125,12 @@ public record OrderView(
         o.Payment == null ? null : new OrderPaymentView(o.Payment.Status, o.Payment.Amount.Value),
         o.Items.Select(i => new OrderItemView(i.ProductId, i.ProductTitle, i.UnitPrice.Value, i.Quantity)).ToList());
 
-    internal static readonly Func<Order, OrderView> From = Projection.Compile();
+    private static readonly Func<Order, OrderView> WithoutReturns = Projection.Compile();
+
+    internal static OrderView From(Order order) => WithoutReturns(order) with
+    {
+        ReturnableUntil = order.ReturnableUntil,
+        Returns = order.Returns.Select(r => new OrderReturnView(r.Id, r.CreatedAt, r.Status, order.AmountFor(r),
+            r.Items.Select(i => new ReturnItemView(i.ProductId, i.ProductTitle, i.Quantity)).ToList())).ToList()
+    };
 }

@@ -49,6 +49,21 @@ public class PaymentHealthCheckTests
         (await CheckAsync()).Status.Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData(4, HealthStatus.Healthy)]
+    [InlineData(6, HealthStatus.Degraded)]
+    public async Task ARefundThatWaits_Should_BeDegraded(int minutes, HealthStatus expected)
+    {
+        var order = ReturnRefundTests.NewShippedOrder();
+        ReturnRefundTests.NewArrivedReturn(order);
+        order.Returns[0].TryRefundLater(DateTimeOffset.UtcNow.AddMinutes(10));
+        _db.Add(order);
+        _db.Entry(order.Returns[0]).Property(r => r.ArrivedAt).CurrentValue = DateTimeOffset.UtcNow.AddMinutes(-minutes);
+        await _db.SaveChangesAsync();
+
+        (await CheckAsync()).Status.Should().Be(expected);
+    }
+
     [Fact]
     public async Task AProviderThatIsDown_Should_BeDegraded()
     {

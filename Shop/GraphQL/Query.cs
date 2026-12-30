@@ -1,9 +1,12 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Shop.Application.Contracts;
+using Shop.Domain.Enums;
 using Shop.Domain.Exceptions;
 using Shop.Infrastructure.DataAccess;
 using Shop.Infrastructure.Identity;
+using Shop.Infrastructure.Options;
 
 namespace Shop.GraphQL;
 
@@ -53,6 +56,18 @@ public class Query
         return dbContext.Orders.Where(o => o.ShippedAt == null && o.CancelledAt == null).OrderBy(o => o.CreatedAt).ThenBy(o => o.Id)
             .Select(OrderView.Projection);
     }
+
+    [UsePaging]
+    [GraphQLDescription("For the admin: the returns whose parcel has not arrived, the oldest first.")]
+    public IQueryable<ReturnToReceiveView> GetReturnsToReceive(ClaimsPrincipal user, ShopDbContext dbContext)
+    {
+        user.RequireAdmin();
+        return dbContext.OrderReturns.Where(r => r.Status == ReturnStatus.Expected).OrderBy(r => r.CreatedAt).ThenBy(r => r.Id)
+            .Select(ReturnToReceiveView.Projection);
+    }
+
+    [GraphQLDescription("Where customers send their returns.")]
+    public string? GetReturnAddress(IOptions<ReturnOptions> options) => options.Value.Address;
 
     [GraphQLDescription("The signed-in customer, or null.")]
     public async Task<AccountView?> GetMeAsync(ClaimsPrincipal user, ShopDbContext dbContext, CancellationToken cancellationToken)

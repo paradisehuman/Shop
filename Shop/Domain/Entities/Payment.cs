@@ -12,9 +12,6 @@ namespace Shop.Domain.Entities;
 /// </summary>
 public class Payment : IAggregateRoot, IHasDomainEvents
 {
-    private static readonly TimeSpan ShortestWait = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan LongestWait = TimeSpan.FromHours(1);
-
     /// <summary>The provider knows the payment by this ID too.</summary>
     public Guid Id { get; private set; }
     public Guid CustomerId { get; private set; }
@@ -112,12 +109,10 @@ public class Payment : IAggregateRoot, IHasDomainEvents
         ReturningSince = NextTryOn = DateTimeOffset.UtcNow;
     }
 
-    /// <summary>Waits as long as it has waited so far, within limits.</summary>
     public void TryReturnLater(DateTimeOffset now)
     {
         Expect(PaymentStatus.Returning);
-        var waited = now - ReturningSince!.Value;
-        NextTryOn = now + (waited < ShortestWait ? ShortestWait : waited > LongestWait ? LongestWait : waited);
+        NextTryOn = RetryWait.NextTry(ReturningSince!.Value, now);
     }
 
     public void ConfirmReturned()

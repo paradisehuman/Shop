@@ -12,6 +12,7 @@ import { OrdersToShipPage } from './pages/OrdersToShipPage'
 import { PaymentPage } from './pages/PaymentPage'
 import { ProductsPage } from './pages/ProductsPage'
 import { ResetPasswordPage } from './pages/ResetPasswordPage'
+import { ReturnsPage } from './pages/ReturnsPage'
 import { SignInPage } from './pages/SignInPage'
 import { createClient, useBasket, useMe, useSignOut } from './shop'
 import { ChangeError, LoadError, Loading } from './ui'
@@ -41,6 +42,7 @@ export function App() {
               <Route element={<AdminOnly />}>
                 <Route path="/manage" element={<ManagePage />} />
                 <Route path="/manage/orders" element={<OrdersToShipPage />} />
+                <Route path="/manage/returns" element={<ReturnsPage />} />
               </Route>
             </Route>
             <Route path="*" element={<NotFoundPage />} />
@@ -76,6 +78,7 @@ function AdminOnly() {
             Manage products
           </NavLink>
           <NavLink to="/manage/orders">Orders to send</NavLink>
+          <NavLink to="/manage/returns">Returns</NavLink>
         </nav>
         <Outlet />
       </>

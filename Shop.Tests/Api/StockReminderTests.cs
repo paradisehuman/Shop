@@ -173,13 +173,4 @@ public class StockReminderTests(ShopApiFactory factory) : ApiTestBase(factory)
         await ChangeStockAsync(product, 1);
         await WaitForEmailAsync(email);
     }
-
-    private async Task<(HttpClient Client, string Email)> CreateConfirmedCustomerAsync()
-    {
-        var (customer, email) = (Factory.CreateClient(), NewEmail());
-        (await RegisterAsync(customer, email)).StatusCode.Should().Be(HttpStatusCode.OK);
-        await Factory.QueryAsync(db => db.Users.Where(a => a.Email == email)
-            .ExecuteUpdateAsync(set => set.SetProperty(a => a.EmailConfirmed, true)));
-        return (customer, email);
-    }
 }

@@ -123,6 +123,9 @@ public class OutboxTests
 
         var order = new Order(basket.CustomerId, basket.Items, basket.TotalPrice, TestAddress.Home);
         order.Ship();
+        var parcel = order.RegisterReturn([(product.Id, 2)], DateTimeOffset.UtcNow);
+        order.ReceiveReturn(parcel.Id, new Dictionary<Guid, int>(), DateTimeOffset.UtcNow);
+        order.DomainEvents.Should().HaveCount(4);
         var soldOut = new Product(Guid.NewGuid(), "picture", "Product", "Description", new Price(10m), new Stock(0));
         soldOut.ReturnStock(1);
         var payment = new Payment(basket.CustomerId, basket.Id, new Price(19m), TestAddress.Home, DateTimeOffset.UtcNow);

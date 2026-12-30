@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using Shop.Domain.Exceptions;
 using Shop.Domain.ValueObjects;
 
 namespace Shop.Controllers;
@@ -56,6 +57,25 @@ public record CheckoutRequest(
     [property: JsonRequired] Guid BasketId,
     [property: JsonRequired] AddressRequest Address,
     decimal? ExpectedTotal = null);
+
+public record RegisterReturnRequest([property: JsonRequired] IReadOnlyList<ReturnItemRequest> Items);
+
+/// <summary>What of a parcel can be sold again. A product that is left out counts as zero.</summary>
+public record ReceiveReturnRequest([property: JsonRequired] IReadOnlyList<ReturnItemRequest> Sellable)
+{
+    public IReadOnlyDictionary<Guid, int> ToQuantities()
+    {
+        if (Sellable.DistinctBy(s => s.ProductId).Count() != Sellable.Count)
+            throw new BusinessRuleException("List each product only once.");
+
+        return Sellable.ToDictionary(s => s.ProductId, s => s.Quantity);
+    }
+}
+
+/// <summary>A struct, so that a null in the list returns 400.</summary>
+public readonly record struct ReturnItemRequest(
+    [property: JsonRequired] Guid ProductId,
+    [property: JsonRequired] int Quantity);
 
 public record AddressRequest(
     [property: JsonRequired] [Required(ErrorMessage = "Enter a name.")] string Name,

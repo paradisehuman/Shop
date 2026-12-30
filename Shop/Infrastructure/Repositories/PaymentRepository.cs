@@ -36,6 +36,18 @@ public class PaymentRepository(ShopDbContext dbContext) : IPaymentRepository
         dbContext.Payments.Where(p => p.Status == PaymentStatus.Returning && p.NextTryOn <= now)
             .OrderBy(p => p.NextTryOn).Select(p => p.Id).Take(BatchSize).ToListAsync();
 
+    public Task<List<Guid>> GetReturnIdsToRefundAsync(DateTimeOffset now) =>
+        dbContext.OrderReturns.Where(r => r.Status == ReturnStatus.Refunding && r.NextTryOn <= now)
+            .OrderBy(r => r.NextTryOn).Select(r => r.Id).Take(BatchSize).ToListAsync();
+
+    public async Task<(OrderReturn Return, Payment Payment)?> FindReturnAsync(Guid id)
+    {
+        if (await dbContext.OrderReturns.FirstOrDefaultAsync(r => r.Id == id) is not { } found) return null;
+
+        var payment = await dbContext.Orders.Where(o => o.Id == found.OrderId).Select(o => o.Payment).SingleAsync();
+        return payment is null ? null : (found, payment);
+    }
+
     public async Task SaveAsync(Payment payment)
     {
         var entry = dbContext.Entry(payment);
