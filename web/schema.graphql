@@ -201,6 +201,8 @@ type PageInfo {
 }
 
 type Payment {
+  "Tells money that goes back because the order was cancelled apart from a payment that gave no order."
+  hasOrder: Boolean! @cost(weight: "10")
   id: UUID!
   status: PaymentStatus!
   amount: Decimal!

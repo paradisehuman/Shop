@@ -115,6 +115,7 @@ const PaymentQuery = graphql(`
     payment(id: $id) {
       status
       amount
+      hasOrder
       address {
         name
         street

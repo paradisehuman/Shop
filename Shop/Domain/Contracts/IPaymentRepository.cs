@@ -13,6 +13,8 @@ public interface IPaymentRepository
     Task<Payment?> GetOpenAsync(Guid customerId);
     /// <summary>Payments without an order whose money went back, or is on its way, since the given time. The newest first.</summary>
     Task<List<Payment>> GetReturnedAsync(Guid customerId, DateTimeOffset since);
+    /// <summary>Also true for an order that was cancelled since.</summary>
+    Task<bool> HasOrderAsync(Guid id);
     /// <summary>
     /// Payments whose time is over and whose end the provider has not told, the oldest first, and only as many as fit in one round.
     /// </summary>

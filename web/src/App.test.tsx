@@ -104,7 +104,7 @@ class FakeApi {
     if (name === 'Payment') {
       const payment = myPayments.find((payment) => payment.id === variables.id)
       return payment
-        ? { data: { payment } }
+        ? { data: { payment: { ...payment, hasOrder: this.orders.some((order) => order.payment === payment) } } }
         : { errors: [{ message: 'Payment not found.', extensions: { code: 'NOT_FOUND' } }], data: { payment: null } }
     }
     if (name === 'ReturnedPayments') {
@@ -1824,4 +1824,14 @@ test('the payment page shows by itself when the money is back, and then stops as
   } finally {
     vi.useRealTimers()
   }
+})
+
+test.each(['RETURNING', 'RETURNED'])('the payment page of a cancelled order leads to the orders (%s)', async (status) => {
+  const payment = addPayment({ status, atProvider: 'paid' })
+  addOrders({ payment, cancelledAt: '2026-12-24T12:00:00Z' })
+  open('/payment/payment-0')
+
+  expect(await screen.findByText(status === 'RETURNED' ? 'Refunded $100.00' : 'Refund on its way')).toBeVisible()
+  expect(window.location.pathname).toBe('/orders')
+  expect(screen.queryByText(/Purchase complete/)).not.toBeInTheDocument()
 })
