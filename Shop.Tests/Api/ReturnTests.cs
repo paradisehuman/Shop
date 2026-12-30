@@ -127,6 +127,44 @@ public class ReturnTests(ShopApiFactory factory) : ApiTestBase(factory)
     }
 
     [Fact]
+    public async Task ReceivingTwoReturnsOfAnOrderAtOnce_Should_CountBoth()
+    {
+        var admin = await Factory.GetAdminAsync();
+        // Two products, because changing the stock of one would already refuse one of the requests.
+        Guid[] products = [await CreateProductAsync(price: 0.50m, stock: 50), await CreateProductAsync(price: 0.50m, stock: 50)];
+
+        for (var i = 0; i < 10; i++)
+        {
+            // Half of the orders have the 5% off, so that $0.95 is shared by two returns. The others gave the waiting discount.
+            var hasDiscount = i % 2 == 0;
+            var customer = await CreateCustomerAsync();
+            if (hasDiscount) await BuyAsync(customer, products[0], 1);
+            var order = await OrderAsync(customer, (products[0], 1), (products[1], 1));
+            await ShipAsync(order);
+            int[] stock = [await StockAsync(products[0]), await StockAsync(products[1])];
+            Guid[] parcels = [await RegisteredAsync(customer, order, (products[0], 1)), await RegisteredAsync(customer, order, (products[1], 1))];
+
+            var responses = await Task.WhenAll(parcels.Zip(products, (parcel, product) => ReceiveAsync(admin, order, parcel, (product, 1))));
+
+            // One of them can be asked to try again, because both change the order.
+            responses.Should().Contain(r => r.StatusCode == HttpStatusCode.OK)
+                .And.OnlyContain(r => r.StatusCode == HttpStatusCode.OK || r.StatusCode == HttpStatusCode.Conflict);
+            foreach (var (parcel, product, _) in parcels.Zip(products, responses).Where(p => p.Third.StatusCode == HttpStatusCode.Conflict))
+            {
+                (await StatusAsync(parcel)).Should().Be(ReturnStatus.Expected);
+                (await ReceiveAsync(admin, order, parcel, (product, 1))).StatusCode.Should().Be(HttpStatusCode.OK);
+            }
+
+            for (var p = 0; p < 2; p++) (await StockAsync(products[p])).Should().Be(stock[p] + 1);
+            var shown = await QueryAsync(customer, "{ orders { totalPrice returns { amount } } activeDiscount { value } }");
+            var returned = shown.GetProperty("orders")[0];
+            returned.GetProperty("returns").EnumerateArray().Sum(r => r.GetProperty("amount").GetDecimal())
+                .Should().Be(hasDiscount ? 0.95m : 1m).And.Be(returned.GetProperty("totalPrice").GetDecimal());
+            shown.GetProperty("activeDiscount").ValueKind.Should().Be(hasDiscount ? JsonValueKind.Object : JsonValueKind.Null);
+        }
+    }
+
+    [Fact]
     public async Task ReturningEverythingWhilePaying_Should_NotGiveTheDiscountTwice()
     {
         var admin = await Factory.GetAdminAsync();
