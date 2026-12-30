@@ -117,12 +117,12 @@ public class GraphQLTests(ShopApiFactory factory) : ApiTestBase(factory)
                 else payment.TryReturnLater(DateTimeOffset.UtcNow);
                 payment.ClearDomainEvents();
                 db.Add(payment).Property(p => p.ReturningSince).CurrentValue = DateTimeOffset.UtcNow.AddDays(-days);
-                if (days < 30) expected.Insert(0, $$"""{"id":"{{payment.Id}}","status":"{{(isReturned ? "RETURNED" : "RETURNING")}}","amount":{{20 + days}}.00}""");
+                if (days < 30) expected.Insert(0, $$"""{"id":"{{payment.Id}}","status":"{{(isReturned ? "RETURNED" : "RETURNING")}}","amount":{{20 + days}}.00,"hasOrder":false}""");
             }
             return await db.SaveChangesAsync();
         });
 
-        var data = await QueryAsync(customer, "{ returnedPayments { id status amount } }");
+        var data = await QueryAsync(customer, "{ returnedPayments { id status amount hasOrder } }");
 
         data.GetProperty("returnedPayments").GetRawText().Should().Be($"[{string.Join(",", expected)}]"); // the newest first
         await Factory.QueryAsync(db => db.Payments.Where(p => p.CustomerId == customerId && p.Status == PaymentStatus.Returning)

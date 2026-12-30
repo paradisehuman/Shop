@@ -55,8 +55,9 @@ public class CancellingTests(ShopApiFactory factory) : ApiTestBase(factory)
         await WaitUntilAsync(async () => await ShownPaymentAsync(customer) == ("RETURNED", 20m));
         using var provider = Factory.Payments.CreateClient();
         (await provider.GetStringAsync($"/payments/{payment}")).Should().Contain("\"isRefunded\":true");
-        // That list is for payments that never became an order.
-        (await QueryAsync(customer, "{ returnedPayments { id } }")).GetProperty("returnedPayments").GetArrayLength().Should().Be(0);
+        // That list is for payments that never became an order, and `hasOrder` tells this one apart from them.
+        (await QueryAsync(customer, $$"""{ returnedPayments { id } payment(id: "{{payment}}") { status hasOrder } }""")).GetRawText()
+            .Should().Be("""{"returnedPayments":[],"payment":{"status":"RETURNED","hasOrder":true}}""");
     }
 
     [Fact]

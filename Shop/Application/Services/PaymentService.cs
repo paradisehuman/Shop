@@ -33,6 +33,8 @@ public class PaymentService(
     public Task<List<Payment>> GetReturnedAsync(Guid customerId) =>
         paymentRepository.GetReturnedAsync(customerId, DateTimeOffset.UtcNow - ShowReturned);
 
+    public Task<bool> HasOrderAsync(Guid id) => paymentRepository.HasOrderAsync(id);
+
     public async Task<Payment> CheckAsync(Guid id, Guid customerId)
     {
         await GetAsync(id, customerId);

@@ -239,7 +239,7 @@ Unknown IDs return `404`, and so do the IDs of someone else's basket, payment or
 | `basket(id)` | A basket with its items, discount and total |
 | `order(id)` | One order |
 | `orders` | The customer's orders, newest first |
-| `payment(id)` | One payment with its status and amount |
+| `payment(id)` | One payment with its status and amount, and whether it became an order |
 | `openPayment` | The payment that the customer has not finished, or null |
 | `returnedPayments` | Payments of the last 30 days that gave no order, so that their money went back or is on its way |
 | `stockReminders` | The IDs of the products that the customer gets an email about when they are back |

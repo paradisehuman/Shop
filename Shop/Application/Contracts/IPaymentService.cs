@@ -17,6 +17,9 @@ public interface IPaymentService
     /// <summary>Payments that gave no order, so that their money went back or is on its way. The newest first.</summary>
     Task<List<Payment>> GetReturnedAsync(Guid customerId);
 
+    /// <summary>Whether the payment became an order. Its money can still go back, if the order is cancelled.</summary>
+    Task<bool> HasOrderAsync(Guid id);
+
     /// <summary>
     /// For the customer who comes back. Without an answer from the provider, the payment stays as it is.
     /// </summary>

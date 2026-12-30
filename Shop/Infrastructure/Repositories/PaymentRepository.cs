@@ -25,6 +25,8 @@ public class PaymentRepository(ShopDbContext dbContext) : IPaymentRepository
             .OrderByDescending(p => p.ReturningSince)
             .ToListAsync();
 
+    public Task<bool> HasOrderAsync(Guid id) => dbContext.Orders.AnyAsync(o => o.Payment!.Id == id);
+
     public Task<List<Guid>> GetOverdueIdsAsync(DateTimeOffset now) =>
         dbContext.Payments
             .Where(p => (p.Status == PaymentStatus.Open && p.EndsAt <= now) || (p.Status == PaymentStatus.NotPaid && p.NextTryOn <= now))

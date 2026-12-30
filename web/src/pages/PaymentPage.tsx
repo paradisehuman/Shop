@@ -9,6 +9,8 @@ export function PaymentPage() {
   const { data: payment, error, refetch } = useCheckedPayment(id!)
 
   if (payment?.status === 'COMPLETED') return <Navigate to="/orders" replace state={{ purchased: true }} />
+  // The order was cancelled since. That page shows what happens to the money.
+  if (payment?.hasOrder) return <Navigate to="/orders" replace />
   if (payment?.status === 'NOT_PAID') return <Navigate to="/checkout" replace state={{ notPaid: id }} />
   return (
     <>

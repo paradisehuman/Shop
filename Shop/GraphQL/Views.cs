@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Shop.Application.Contracts;
 using Shop.Domain.Entities;
 using Shop.Domain.Enums;
 
@@ -63,6 +64,10 @@ public record PaymentView(
 {
     internal static PaymentView From(Payment payment) => new(payment.Id, payment.Status, payment.Amount.Value,
         payment.Address is { } to ? new AddressView(to.Name, to.Street, to.PostalCode, to.City, to.Country) : null);
+
+    /// <summary>Asks the database only if somebody wants to know.</summary>
+    [GraphQLDescription("Tells money that goes back because the order was cancelled apart from a payment that gave no order.")]
+    public Task<bool> GetHasOrderAsync(IPaymentService paymentService) => paymentService.HasOrderAsync(Id);
 }
 
 [GraphQLName("OrderPayment")]
