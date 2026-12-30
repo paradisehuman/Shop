@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Buys through the running Docker stack and checks sign-in, the admin, prices, price changes, quantities, stock, payments, orders, shipping, errors, emails, products that are back, request limits, simultaneous requests, events and the monitoring.
+# Buys through the running Docker stack and checks sign-in, the admin, prices, price changes, quantities, stock, payments, orders, shipping, returns, errors, emails, products that are back, request limits, simultaneous requests, events and the monitoring.
 # It stops RabbitMQ for a moment, and restarts the API meanwhile, to check that the shop goes on and no event is lost.
 # It also stops the test payment provider for a moment. No real money moves.
 # Start the stack first: docker compose up --build -d
@@ -335,6 +335,33 @@ expect_post_status "status for shipping it again" "/api/Order/$order/ship" '' 40
 who=shopper
 expect "emails after the order was shipped" "$(order_emails 2)" 2
 expect_post_status "status for cancelling a shipped order" "/api/Order/$order/cancel" '' 400
+
+# Arguments: how many. Prints the JSON for returning that many of the product.
+items() { echo "[{\"productId\":\"$product\",\"quantity\":$1}]"; }
+one="{\"items\":$(items 1)}"
+two="{\"items\":$(items 2)}"
+sellable="{\"sellable\":$(items 1)}"
+who=racer
+expect_post_status "status for returning someone else's order" "/api/Order/$order/returns" "$one" 404
+who=shopper
+expect_post_status "status for returning more than was bought" "/api/Order/$order/returns" "$two" 400
+return=$(new_id "/api/Order/$order/returns" "$one")
+expect "emails after a return was registered" "$(order_emails 3)" 3
+expect_post_status "status for receiving a return as a customer" "/api/Order/$order/returns/$return/arrive" "$sellable" 403
+stock=$(query "SELECT Stock FROM Products WHERE Id='$product'")
+who=admin
+expect_post_status "status for receiving a return as the admin" "/api/Order/$order/returns/$return/arrive" "$sellable" 200
+expect_post_status "status for receiving it again" "/api/Order/$order/returns/$return/arrive" "$sellable" 400
+who=shopper
+expect "stock after a return" "$(query "SELECT Stock FROM Products WHERE Id='$product'")" "$((stock + 1))"
+for _ in $(seq 30); do
+  refunded=$(query "SELECT Amount FROM OrderReturns WHERE Id='$return' AND Status='Refunded'")
+  [ -n "$refunded" ] && break
+  sleep 1
+done
+expect "money that a return gave" "$refunded" 95
+expect "emails after the return has arrived" "$(order_emails 4)" 4
+expect "waiting discounts after returning an order that used one" "$(query "SELECT COUNT(*) FROM Discounts WHERE CustomerId='$customer' AND Status='Active'")" 1
 
 stock=$(query "SELECT Stock FROM Products WHERE Id='$product'")
 buy; expect "purchase total of an order to cancel" "$total" 95

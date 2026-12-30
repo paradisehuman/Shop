@@ -85,7 +85,7 @@ Checkout saves an open `Payment`, asks the provider for a page and returns its a
 
 `CleanupBackgroundService` runs `OldDataCleaner` every hour. It deletes baskets, bought or not, 90 days after their last change, payments that nobody paid after one day, and inbox rows after 30 days. The times are under `Cleanup` in `appsettings.json`.
 
-- Bought baskets disappear, so read what was sold from the orders. The total of all discounts is the full price of the ordered items minus what was paid, without cancelled orders.
+- Bought baskets disappear, so read what was sold from the orders. The total of all discounts is the full price of the ordered items minus what was paid, without cancelled orders and returned items.
 - An open basket that still holds stock must never be deleted, or the stock is lost. Neither must one that is being paid for.
 - Reads go ahead of writes in this database, so the statement that deletes has to check the age again, and not only the search before it.
 - The first run is one interval after the start, so that the inbox can skip repeats that waited while the app was down.
@@ -105,14 +105,28 @@ A basket holds an item's price for as long as it holds its stock. Calculate with
 
 ### Orders
 
-- What was bought never changes. Only `Order.Ship` and `Order.Cancel` change an order. They exclude each other, and `RowVersion` lets only one of several requests succeed.
-- `OrderService.CancelAsync` cancels, returns the stock, marks the money to go back and takes back the waiting discount in one save. A discount waits exactly if one purchase without a discount is left, and `CancellingTests` checks this for many sequences.
+- What was bought never changes. Only `Order.Ship`, `Order.Cancel` and the methods for returns change an order. The first two exclude each other, and `RowVersion` lets only one of several requests succeed.
+- `OrderService.CancelAsync` cancels, returns the stock, marks the money to go back and takes back the waiting discount in one save. A discount waits exactly if one purchase without a discount is left that was not returned completely, and `CancellingTests` checks this for many sequences.
 - Use `Order.UsedDiscount` to ask whether an order had a discount, never the prices: 5% of a few cents rounds to nothing.
 - `Order.Payment` is null for free orders and those from before the shop took payments.
-- Leave out cancelled orders wherever sales or discounts are added up.
+- Leave out cancelled orders and returned items wherever sales or discounts are added up.
 - `Address` is personal data. Events about orders carry only the ID, so that it gets into no event, log or trace.
 - Orders from before the shop asked for an address have none, and count as shipped.
-- `ordersToShip` is the only place that shows other customers' orders, and only to the admin.
+- `ordersToShip` and `returnsToReceive` are the only places that show other customers' orders, and only to the admin.
+
+### Returns
+
+An `OrderReturn` belongs to its `Order`, and only the order changes it, except for its refund. The design is in `docs/superpowers/specs/2026-12-30-returns-design.md`.
+
+- `OrderRepository.SaveAsync` always writes the order's row, so that its `RowVersion` guards the returns too. Without that, two requests could return the same item.
+- `OrderReturn` sets its own ID, which needs `ValueGeneratedNever`. Otherwise EF Core takes a new return of a loaded order for an existing row.
+- The amount comes from `Order.AmountFor`, never from the prices of the items: it shares what was paid and rounds over everything that has arrived.
+- `Amount` is stored on arrival also for orders without a payment. The total of all discounts needs it.
+- A return without a payment or worth $0.00 ends as `Arrived`. The provider refuses to refund nothing, and would be asked for ever.
+- `Order.Payment` stays `Completed`. The return has its own status, and `PaymentService.RefundReturnAsync` uses its ID as the ID of the refund.
+- Receiving needs the payment loaded, like cancelling. A missing one would end the return as `Arrived`, and the money would stay.
+- The waiting discount is taken back only when everything has arrived (`Order.IsReturned`).
+- `OrderView.Projection` leaves out the returns, so use it only for orders that are not shipped.
 
 ### Accounts
 
@@ -131,6 +145,7 @@ An email is a row in `Emails`, saved with the change it belongs to. `EmailBackgr
 
 - `StockReminderEmails` writes the ones about products that are back, only to confirmed addresses. The title is only in the body: a subject has room for 200 characters.
 - `OrderEmails` writes one for every order and another when it is shipped or cancelled, and only to a confirmed address. It must show the same number, items, discount and total as the page with the orders.
+- `ReturnEmails` writes one with the address for the parcel when a return is registered, unless it is no longer expected by then, and one when it has arrived. Only to a confirmed address.
 - `PaymentEmails` writes one when a payment gives no order and its money goes back, only to a confirmed address.
 - `AccountEmails` writes the emails with links. `TakeTurnAsync` allows one of each kind every five minutes, also for requests at the same time. Only it may change `ConfirmationWrittenAt` and `PasswordResetWrittenAt`, and `SaveChanges` ignores them, because Identity always saves the whole account.
 - Links use `Email:ShopUrl`, never the host of the request, and carry their token after a `#`, which no server sees.
@@ -202,6 +217,7 @@ Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain
 - Each `BasketLine` has its own `useChangeQuantity`, so that quick clicks add up and an error shows next to its item. It sends the new number, never a change.
 - Pages behind an emailed link read it with `useEmailedLink` and act only after a click, because some email programs open links by themselves.
 - An order changes only through `useChangeOrder`, one per page. `CancelOrder` in `orders.tsx` asks before it cancels, and says what happens to the money and the waiting discount.
+- A return changes only through `useChangeReturn`, one per page. `ReturnItems` in `returns.tsx` stops a double click by itself, because the button is disabled a moment too late and a second return could be valid.
 - The checkout form keeps the typed address in `Checkout`, because the form is hidden while a purchase runs and must come back filled in. After an unpaid payment it reads the address from there by its ID. Never put an address into the browser's history, where the next customer could go back to it.
 - The payment page is another site. Leave with `leaveTo`, which also reloads a page that the browser's "Back" restores as it was left. Customers come back to `/payment/:id`, which asks the shop how the payment ended and leads on.
 - While `basket.payment` is there, show `OpenPayment` and nothing that changes the basket. The page keeps the changes `checkout` and `stop` and shows their errors, because `OpenPayment` disappears with the payment.
