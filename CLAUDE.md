@@ -206,6 +206,7 @@ Throw `NotFoundException` (404) or `BusinessRuleException` (400) from the domain
 - While `basket.payment` is there, show `OpenPayment` and nothing that changes the basket. The page keeps the changes `checkout` and `stop` and shows their errors, because `OpenPayment` disappears with the payment.
 - The buttons of `OpenPayment` also stay while the browser leaves for the payment page. Nothing tells the shop if the page never loads.
 - `invalidateQueries` reloads only what is on screen and leaves old data for the next page. Where that page must not show it, as after a payment, remove the inactive queries first (`useCheckedPayment`).
+- The orders page asks again every five seconds while a refund is on its way, and only then (`isWaiting` in `useMine`). The checkout reads the orders too and must not do that: an error would hide its form.
 - `afterDiscount` in `money.ts` must round like the stored order total.
 - The colours are at the top of `styles.css`, each with a light and a dark value. `--accent` is only for things people can click.
 - A product's background comes from its title (`tileOf` in `tile.ts`) and has navy on top in dark mode too. Show products with `ProductPicture`, so that they look the same everywhere.

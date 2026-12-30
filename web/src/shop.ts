@@ -233,10 +233,18 @@ export function useProducts() {
   })
 }
 
-/** Reads something that belongs to the signed-in customer. The email in the key keeps customers apart. */
-function useMine<T>(name: string, queryFn: () => Promise<T>) {
+/**
+ * Reads something that belongs to the signed-in customer. The email in the key keeps customers apart.
+ * It asks again every five seconds, like the shop's job for refunds, while `isWaiting` says that the answer will change.
+ */
+function useMine<T>(name: string, queryFn: () => Promise<T>, isWaiting?: (data: T) => boolean) {
   const { data: me } = useMe()
-  return useQuery({ queryKey: [name, me?.email], queryFn, enabled: !!me })
+  return useQuery({
+    queryKey: [name, me?.email],
+    queryFn,
+    enabled: !!me,
+    refetchInterval: ({ state }) => (state.data !== undefined && isWaiting?.(state.data as T) ? 5000 : false),
+  })
 }
 
 /** The open basket, or null if there is none. With a payment, it can't be changed until that is finished or stopped. */
@@ -254,7 +262,11 @@ export const useUnpaidAddress = (paymentId?: string) =>
 
 /** Payments that gave no order. Their money went back or is on its way. */
 export const useReturnedPayments = () =>
-  useMine('returnedPayments', async () => (await query(ReturnedPaymentsQuery, {})).returnedPayments ?? [])
+  useMine(
+    'returnedPayments',
+    async () => (await query(ReturnedPaymentsQuery, {})).returnedPayments ?? [],
+    (payments) => payments.some(isReturning),
+  )
 
 /** Asks the shop how a payment ended, and again every three seconds until it knows. */
 export function useCheckedPayment(id: string) {
@@ -286,7 +298,15 @@ export const useDiscount = () => useMine('discount', async () => (await query(Di
 export const useStockReminders = () =>
   useMine('stockReminders', async () => (await query(StockRemindersQuery, {})).stockReminders ?? [])
 
-export const useOrders = () => useMine('orders', async () => (await query(OrdersQuery, {})).orders ?? [])
+/** With `followRefunds`, it asks again until all refunds have arrived. */
+export const useOrders = ({ followRefunds = false } = {}) =>
+  useMine(
+    'orders',
+    async () => (await query(OrdersQuery, {})).orders ?? [],
+    (orders) => followRefunds && orders.some(({ payment }) => payment && isReturning(payment)),
+  )
+
+const isReturning = ({ status }: { status: string }) => status === 'RETURNING'
 
 /** Every product, on sale or not. Only the admin can read them. */
 export function useAllProducts() {
