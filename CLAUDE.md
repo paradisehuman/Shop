@@ -76,6 +76,7 @@ Checkout saves an open `Payment`, asks the provider for a page and returns its a
 - `Price` and `Address` are owned types, and EF Core can't track one instance for two entities. Give the order copies (`Address.Copy()`).
 - The payment drops its address as soon as the order has it or the money goes back.
 - `ReturnMoneyAsync` may ask for the same refund twice, and the provider gives it once. A new provider must do that too, and must return the same page for the same payment.
+- `RefundPartAsync` gives part of a payment back, once for each refund ID. The provider refuses more than was paid, and a full refund after a partial one.
 - `fake-payments` shares no code with the shop and learns nothing about the customer.
 - `Order.Cancel` moves the payment to `Returning`, and nothing calls the provider in that request. The payment must be loaded with the order: a missing one looks like an order without a payment, and the money would stay. `OrderRepository.FindAsync` loads it.
 - `PaymentBackgroundService` ends its round only if the provider doesn't answer at all. A problem with one payment must not hold up the others.

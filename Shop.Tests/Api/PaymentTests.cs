@@ -378,6 +378,7 @@ public class PaymentTests(ShopApiFactory factory) : ApiTestBase(factory), IDispo
         public Task<ProviderPayment?> GetAsync(Guid id) => throw new NotSupportedException();
         public Task<ProviderPayment?> CloseAsync(Guid id) => throw new NotSupportedException();
         public Task RefundAsync(Guid id) => throw new NotSupportedException();
+        public Task RefundPartAsync(Guid id, Guid refundId, decimal amount) => throw new NotSupportedException();
         public Task<bool> AnswersAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

@@ -15,6 +15,9 @@ public class TestPayments : IPaymentProvider
     /// <summary>The provider has a problem with this payment alone.</summary>
     public Guid? Broken { get; set; }
 
+    /// <summary>Parts of payments that went back, by the ID of the refund.</summary>
+    public Dictionary<Guid, (Guid Payment, decimal Amount)> Refunds { get; } = [];
+
     /// <summary>How often the shop has asked for anything.</summary>
     public int Requests { get; private set; }
 
@@ -51,6 +54,14 @@ public class TestPayments : IPaymentProvider
         return _payments.GetValueOrDefault(id)?.State == ProviderPaymentState.Paid
             ? Task.CompletedTask
             : throw new InvalidOperationException("Not paid.");
+    }
+
+    public Task RefundPartAsync(Guid id, Guid refundId, decimal amount)
+    {
+        Answer(id);
+        if (amount <= 0 || _payments.GetValueOrDefault(id)?.State != ProviderPaymentState.Paid) throw new InvalidOperationException("Not possible.");
+        Refunds.TryAdd(refundId, (id, amount));
+        return Task.CompletedTask;
     }
 
     public async Task<bool> AnswersAsync(CancellationToken cancellationToken)

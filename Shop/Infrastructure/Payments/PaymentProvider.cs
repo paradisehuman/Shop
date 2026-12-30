@@ -52,6 +52,12 @@ public class PaymentProvider(
             throw new InvalidOperationException($"The payment provider did not refund payment {id}. Does it still know it?");
     }
 
+    public async Task RefundPartAsync(Guid id, Guid refundId, decimal amount)
+    {
+        if (await SendAsync(HttpMethod.Post, $"/payments/{id}/refunds/{refundId}", new { amount }) is null)
+            throw new InvalidOperationException($"The payment provider did not refund part of payment {id}. Does it still know it?");
+    }
+
     public async Task<bool> AnswersAsync(CancellationToken cancellationToken)
     {
         try

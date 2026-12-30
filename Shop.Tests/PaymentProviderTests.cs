@@ -35,6 +35,26 @@ public class PaymentProviderTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PartOfAPayment_Should_BeRefundedOnce()
+    {
+        await RunningPayments.PayAsync(await StartAsync());
+        var refund = Guid.NewGuid();
+
+        for (var i = 0; i < 2; i++) await _provider.RefundPartAsync(_id, refund, 9.45m);
+
+        using var client = _payments.CreateClient();
+        (await client.GetStringAsync($"/payments/{_id}")).Should().Contain("\"isRefunded\":false").And.Contain("\"refundedAmount\":9.45");
+    }
+
+    [Fact]
+    public async Task MoreThanWasPaid_Should_NotBeRefundable()
+    {
+        await RunningPayments.PayAsync(await StartAsync());
+
+        await _provider.Awaiting(p => p.RefundPartAsync(_id, Guid.NewGuid(), 18.92m)).Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
     public async Task StartingAgain_Should_GiveTheSamePage()
     {
         (await StartAsync()).Should().Be(await StartAsync());
@@ -56,6 +76,7 @@ public class PaymentProviderTests : IAsyncLifetime
         (await _provider.GetAsync(_id)).Should().BeNull();
         (await _provider.CloseAsync(_id)).Should().BeNull();
         await _provider.Awaiting(p => p.RefundAsync(_id)).Should().ThrowAsync<InvalidOperationException>();
+        await _provider.Awaiting(p => p.RefundPartAsync(_id, Guid.NewGuid(), 1m)).Should().ThrowAsync<InvalidOperationException>();
     }
 
     [Fact]
@@ -102,7 +123,8 @@ public class PaymentProviderTests : IAsyncLifetime
         foreach (var request in new Func<Task>[]
                  {
                      () => provider.StartAsync(_id, 10m, DateTimeOffset.UtcNow.AddMinutes(15)), () => provider.GetAsync(_id),
-                     () => provider.CloseAsync(_id), () => provider.RefundAsync(_id)
+                     () => provider.CloseAsync(_id), () => provider.RefundAsync(_id),
+                     () => provider.RefundPartAsync(_id, Guid.NewGuid(), 1m)
                  })
         {
             await request.Should().ThrowAsync<PaymentUnavailableException>();
