@@ -1,9 +1,9 @@
-# Shop
+# Basketry
 
 [![CI](https://github.com/paradisehuman/basketry/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/paradisehuman/basketry/actions/workflows/ci.yml)
 ![.NET 11](https://img.shields.io/badge/.NET-11-512BD4)
 
-Shop is an e-commerce backend built with ASP.NET Core and Domain-Driven Design, with a small React UI on top. It covers the path from product to purchase:
+Basketry is an e-commerce backend built with ASP.NET Core and Domain-Driven Design, with a small React UI on top. It covers the path from product to purchase:
 
 - **Products** have a price and a stock level. Adding an item to a basket reserves stock, and removing it returns the stock. Two customers can't both get the last item.
 - **Customers** register with an email and password. They reach only their own baskets, orders and discounts. A link by email lets them choose a new password, and another one confirms their email. They can shop before that. After it, they also get an email with the items, the prices and the total of every order.
@@ -96,6 +96,8 @@ flowchart LR
     Payments -->|"this one was paid"| Controllers
     Browser -->|pay| Payments
 ```
+
+The code keeps the project's earlier name, `Shop`.
 
 | Folder | Contents |
 | --- | --- |
